@@ -334,6 +334,46 @@ describe('createBoundedSolanaFetch', () => {
     expect(state.pulls).toBeLessThanOrEqual(2);
   });
 
+  test('stops a chunked body without Content-Length when Response is unavailable', async () => {
+    const chunk = new Uint8Array(16 * 1024).fill(0x20);
+    const state = { pulls: 0, cancelled: false };
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        state.pulls++;
+        if (state.pulls > 8) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream)));
+    vi.stubGlobal('Response', undefined);
+
+    const error = await boundedFetch()('https://api.devnet.solana.com').catch(
+      (err: unknown) => err,
+    );
+
+    expect(error).toBeInstanceOf(RPCResponseError);
+    expect((error as RPCResponseError).field).toBe('body');
+    expect(state.cancelled).toBe(true);
+    expect(state.pulls).toBeLessThanOrEqual(2);
+  });
+
+  test('keeps a bounded response readable when Response is unavailable', async () => {
+    const body = JSON.stringify({ result: [] });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body)));
+    vi.stubGlobal('Response', undefined);
+
+    const response = await boundedFetch()('https://api.devnet.solana.com');
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ result: [] });
+  });
+
   test('leaves non-2xx responses for the RPC client to handle', async () => {
     vi.stubGlobal(
       'fetch',

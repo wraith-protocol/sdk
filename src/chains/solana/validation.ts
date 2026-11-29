@@ -33,6 +33,32 @@ const PROGRAM_DATA_PREFIX = 'Program data:';
 const ANNOUNCEMENT_FIXED_BYTES = 8 + 4 + 32 + 32 + 32 + 4;
 
 /**
+ * Response view used when the runtime has no `Response` constructor with which
+ * to wrap an already capped body. The original body was consumed by
+ * `readCapped`, so no reader can expose more than the bounded text.
+ */
+function bufferedResponse(response: Response, text: string): Response {
+  return {
+    ok: response.ok,
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+    url: response.url,
+    redirected: response.redirected,
+    type: response.type,
+    body: null,
+    bodyUsed: true,
+    clone: () => bufferedResponse(response, text),
+    arrayBuffer: async () => {
+      const bytes = new TextEncoder().encode(text);
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    },
+    json: async () => JSON.parse(text) as unknown,
+    text: async () => text,
+  } as Response;
+}
+
+/**
  * Wraps `fetch` so a Solana RPC response is buffered only within a size limit
  * and rejected before `@solana/web3.js` parses it.
  *
@@ -57,17 +83,15 @@ export function createBoundedSolanaFetch(
       );
     }
 
-    // React Native and some fetch polyfills expose `fetch` without the
-    // `Response` constructor; the declared length check above still applies,
-    // but the body cannot be re-wrapped after it is read.
-    if (typeof Response === 'undefined') return response;
-
     // Stream through the shared capped reader: a chunked response without
-    // Content-Length is stopped at the limit instead of being fully buffered.
+    // Content-Length is stopped at the limit instead of being fully buffered,
+    // including in runtimes that expose `fetch` without a `Response` global.
     const read = await readCapped(response, maxBytes);
     if (read.truncated) {
       throw invalidResponse(context, 'body', `response is longer than the ${maxBytes} byte limit`);
     }
+
+    if (typeof Response === 'undefined') return bufferedResponse(response, read.text);
 
     return new Response(read.text, {
       status: response.status,
