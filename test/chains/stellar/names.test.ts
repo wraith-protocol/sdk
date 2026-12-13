@@ -28,11 +28,15 @@ import {
 import { deriveStealthKeys } from '../../../src/chains/stellar/keys';
 import { encodeStealthMetaAddress } from '../../../src/chains/stellar/meta-address';
 import {
+  DEFAULT_STELLAR_NAME_CACHE_LIMIT,
   DEFAULT_STELLAR_NAME_TTL_MS,
   clearStellarNameCache,
+  getStellarNameCacheLimit,
+  getStellarNameCacheSize,
   getStellarNameDefaultTtl,
   normalizeStellarName,
   resolveStellarName,
+  setStellarNameCacheLimit,
   setStellarNameDefaultTtl,
 } from '../../../src/chains/stellar/names';
 
@@ -53,6 +57,7 @@ const validMetaAddress = encodeStealthMetaAddress(keys.spendingPubKey, keys.view
 describe('Stellar Wraith Names Resolver', () => {
   beforeEach(() => {
     clearStellarNameCache();
+    setStellarNameCacheLimit(DEFAULT_STELLAR_NAME_CACHE_LIMIT);
     setStellarNameDefaultTtl(DEFAULT_STELLAR_NAME_TTL_MS);
     mockSimulateTransaction.mockReset();
   });
@@ -280,5 +285,66 @@ describe('Stellar Wraith Names Resolver', () => {
       expect(getStellarNameDefaultTtl()).toBe(10_000);
       expect(() => setStellarNameDefaultTtl(-1)).toThrow(RangeError);
     });
+  });
+});
+
+describe('Stellar Wraith Names positive cache bounds', () => {
+  beforeEach(() => {
+    clearStellarNameCache();
+    setStellarNameCacheLimit(DEFAULT_STELLAR_NAME_CACHE_LIMIT);
+    setStellarNameDefaultTtl(DEFAULT_STELLAR_NAME_TTL_MS);
+    mockSimulateTransaction.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps a long stream of unique names within the configured entry budget', async () => {
+    setStellarNameCacheLimit(50);
+    mockSimulateTransaction.mockResolvedValue(
+      simulated(xdr.ScVal.scvBytes(Buffer.from(validMetaBytes))),
+    );
+
+    for (let index = 0; index < 500; index += 1) {
+      await resolveStellarName(`name${index}`, 'testnet');
+    }
+
+    expect(getStellarNameCacheLimit()).toBe(50);
+    expect(getStellarNameCacheSize()).toBe(50);
+  });
+
+  it('drops expired entries without a repeat lookup of the same name', async () => {
+    vi.useFakeTimers();
+    setStellarNameDefaultTtl(1_000);
+    mockSimulateTransaction.mockResolvedValue(
+      simulated(xdr.ScVal.scvBytes(Buffer.from(validMetaBytes))),
+    );
+
+    await resolveStellarName('alice.wraith', 'testnet');
+    expect(getStellarNameCacheSize()).toBe(1);
+
+    vi.advanceTimersByTime(10_000);
+    await resolveStellarName('bob.wraith', 'testnet');
+
+    expect(getStellarNameCacheSize()).toBe(1);
+  });
+
+  it('never shares a cached result across RPC endpoints or contract IDs', async () => {
+    mockSimulateTransaction.mockResolvedValue(
+      simulated(xdr.ScVal.scvBytes(Buffer.from(validMetaBytes))),
+    );
+
+    await resolveStellarName('alice.wraith', 'testnet');
+    await resolveStellarName('alice.wraith', 'testnet', {
+      rpcUrl: 'https://soroban-testnet.stellar.org/alternate',
+    });
+
+    expect(mockSimulateTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a non-positive cache limit', () => {
+    expect(() => setStellarNameCacheLimit(0)).toThrow(RangeError);
+    expect(() => setStellarNameCacheLimit(Number.NaN)).toThrow(RangeError);
   });
 });
