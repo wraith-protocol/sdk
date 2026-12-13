@@ -16,6 +16,9 @@ import { decodeStealthMetaAddress, encodeStealthMetaAddress } from './meta-addre
 /** Default in-memory TTL for resolved Stellar `.wraith` names (5 minutes). */
 export const DEFAULT_STELLAR_NAME_TTL_MS = 5 * 60 * 1000;
 
+/** Default maximum number of entries kept in the positive resolution cache. */
+export const DEFAULT_STELLAR_NAME_CACHE_LIMIT = 500;
+
 const MIN_NAME_LEN = 3;
 const MAX_NAME_LEN = 32;
 const LABEL_PATTERN = /^[a-z0-9]+$/;
@@ -48,6 +51,29 @@ interface CachedNameEntry {
 
 const NAME_CACHE = new Map<string, CachedNameEntry>();
 let defaultTtlMs = DEFAULT_STELLAR_NAME_TTL_MS;
+let cacheLimit = DEFAULT_STELLAR_NAME_CACHE_LIMIT;
+
+/**
+ * Drops every entry whose TTL has elapsed. Called on each cache write so an
+ * expired name disappears without waiting for a repeat lookup of that name.
+ */
+function evictExpiredNameCacheEntries(now: number): void {
+  for (const [key, entry] of NAME_CACHE) {
+    if (entry.expiresAt <= now) NAME_CACHE.delete(key);
+  }
+}
+
+/**
+ * Keeps the cache within its entry budget. `Map` iterates in insertion order,
+ * so the oldest stored names are dropped first.
+ */
+function enforceNameCacheLimit(): void {
+  while (NAME_CACHE.size > cacheLimit) {
+    const oldest = NAME_CACHE.keys().next();
+    if (oldest.done) return;
+    NAME_CACHE.delete(oldest.value);
+  }
+}
 
 /**
  * Normalizes and validates a Stellar `.wraith` name according to the on-chain
@@ -351,10 +377,12 @@ export async function resolveStellarName(
   }
 
   if (ttl > 0) {
-    NAME_CACHE.set(cacheKey, {
-      metaAddress: resolved,
-      expiresAt: Date.now() + ttl,
-    });
+    const now = Date.now();
+    evictExpiredNameCacheEntries(now);
+    // Re-insert so the budget counts this entry as the most recently stored.
+    NAME_CACHE.delete(cacheKey);
+    NAME_CACHE.set(cacheKey, { metaAddress: resolved, expiresAt: now + ttl });
+    enforceNameCacheLimit();
   }
 
   return resolved;
@@ -363,6 +391,25 @@ export async function resolveStellarName(
 /** Clears the in-memory Stellar Wraith Names resolution cache. */
 export function clearStellarNameCache(): void {
   NAME_CACHE.clear();
+}
+
+/** Returns the number of entries currently held in the positive resolution cache. */
+export function getStellarNameCacheSize(): number {
+  return NAME_CACHE.size;
+}
+
+/** Returns the maximum number of entries the positive resolution cache may hold. */
+export function getStellarNameCacheLimit(): number {
+  return cacheLimit;
+}
+
+/** Sets the maximum number of entries the positive resolution cache may hold. */
+export function setStellarNameCacheLimit(limit: number): void {
+  if (!Number.isFinite(limit) || limit < 1) {
+    throw new RangeError(`Expected a positive cache limit, got ${limit}`);
+  }
+  cacheLimit = Math.floor(limit);
+  enforceNameCacheLimit();
 }
 
 /** Returns the default in-memory cache TTL (in milliseconds) for {@link resolveStellarName}. */
