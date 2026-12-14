@@ -1,10 +1,6 @@
 import { RPCRequestError, RPCRetryExhaustedError, RPCTimeoutError } from '../../errors';
 import { withSpan, type Tracer, type Span } from '../../telemetry';
-import {
-  MAX_ERROR_BODY_CHARS,
-  readBoundedBody,
-  truncateErrorText,
-} from './request';
+import { MAX_ERROR_BODY_CHARS, readBoundedBody, truncateErrorText } from './request';
 import { AttemptDeadline, resolveTimeouts, type RequestTimeouts } from './timeouts';
 
 export interface RpcEndpoint {
@@ -224,9 +220,7 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
 
         if (response.ok) {
           span.setAttribute('wraith.rpc.status', response.status);
-          const data = JSON.parse(
-            (await readBoundedBody(deadline, response, { url })).text,
-          ) as T;
+          const data = JSON.parse((await readBoundedBody(deadline, response, { url })).text) as T;
           // Healthy only once the body is in: an endpoint that sends headers and then stalls
           // must keep counting failures so the circuit breaker can fail over.
           markHealthy(state);

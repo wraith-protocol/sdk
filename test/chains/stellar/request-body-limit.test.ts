@@ -35,7 +35,10 @@ function endlessChunk(chunkBytes: Uint8Array) {
 }
 
 function stubFetch(response: Response) {
-  vi.stubGlobal('fetch', vi.fn(async () => response));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => response),
+  );
 }
 
 afterEach(() => {
