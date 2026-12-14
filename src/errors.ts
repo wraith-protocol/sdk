@@ -282,6 +282,35 @@ export class HorizonResponseError extends WraithNetworkError {
  * The message names the chain and operation and the failing field, but never echoes the offending
  * value, so an untrusted endpoint cannot inject large or sensitive payloads into logs.
  */
+/**
+ * Thrown when a one-shot Horizon or Soroban response body is larger than the byte ceiling the
+ * SDK is willing to buffer, so an untrusted endpoint cannot make the client allocate an
+ * unbounded payload. The message names the URL and the limit but never echoes body bytes.
+ */
+export class RPCBodyLimitError extends WraithNetworkError {
+  readonly code = 'WRAITH/NETWORK/RPC_BODY_LIMIT';
+  /** Byte ceiling the response passed, e.g. `1048576`. */
+  readonly limitBytes: number;
+
+  constructor(url: string, limitBytes: number, receivedBytes?: number) {
+    super(
+      `RPC response body from "${url}" exceeded the ${limitBytes}-byte limit` +
+        (receivedBytes === undefined ? '' : ` (${receivedBytes} bytes read before cancelling)`),
+      { url, limitBytes, ...(receivedBytes === undefined ? {} : { receivedBytes }) },
+    );
+    this.limitBytes = limitBytes;
+  }
+
+  describe(): string {
+    const { url, limitBytes } = this.context ?? {};
+    return (
+      `The endpoint "${url}" sent more than ${limitBytes} bytes for a one-shot read, so the SDK ` +
+      `stopped reading it. Try: check that the URL points to the expected Horizon or Soroban RPC ` +
+      `endpoint and narrow the request, or switch providers. See ${this.docsLink}.`
+    );
+  }
+}
+
 export class RPCResponseError extends WraithNetworkError {
   readonly code = 'WRAITH/NETWORK/RPC_RESPONSE';
   /** Chain whose data source returned the payload, e.g. `'evm'`, `'solana'`, `'ckb'`. */
