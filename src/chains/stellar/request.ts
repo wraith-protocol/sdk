@@ -127,6 +127,8 @@ export async function readBoundedBody(
       if (received > maxBytes) {
         await reader.cancel().catch(() => undefined);
         if (!options.truncate) throw new RPCBodyLimitError(options.url, maxBytes, received);
+        // Keep the start of the chunk that crossed the ceiling, then stop reading.
+        text += decoder.decode(value, { stream: true });
         truncated = true;
         break;
       }
@@ -140,6 +142,7 @@ export async function readBoundedBody(
       // The stream was already cancelled or released; there is nothing left to release.
     }
   }
+  if (truncated && text.length > maxBytes) text = text.slice(0, maxBytes);
   return { text, truncated };
 }
 
@@ -201,7 +204,7 @@ async function readErrorBody(
       maxBytes: MAX_ERROR_BODY_CHARS,
       truncate: true,
     });
-    text = body.text;
+    text = body.truncated ? `${body.text}\u2026` : body.text;
   } catch (err) {
     if (err instanceof RPCAbortedError) throw err;
     return '';

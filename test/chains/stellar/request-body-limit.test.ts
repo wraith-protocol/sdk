@@ -61,8 +61,9 @@ describe('requestHorizonJson body ceiling', () => {
     expect((error as RPCBodyLimitError).limitBytes).toBe(16 * 1_024);
     const { pulls, cancelled } = stats();
     expect(cancelled).toBe(true);
-    // Five chunks would be 20 KiB; reading stopped on the chunk that crossed the limit.
-    expect(pulls).toBeLessThanOrEqual(5);
+    // Five chunks would be 20 KiB: the stream may queue one chunk ahead, but reading stops
+    // on the chunk that crossed the limit instead of draining the stream.
+    expect(pulls).toBeLessThanOrEqual(6);
   });
 
   it('parses a body below the ceiling as before', async () => {
