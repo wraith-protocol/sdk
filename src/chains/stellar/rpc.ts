@@ -1,5 +1,6 @@
 import { RPCRequestError, RPCRetryExhaustedError, RPCTimeoutError } from '../../errors';
 import { withSpan, type Tracer, type Span } from '../../telemetry';
+import { MAX_ERROR_BODY_CHARS, readBoundedBody, truncateErrorText } from './request';
 import { AttemptDeadline, resolveTimeouts, type RequestTimeouts } from './timeouts';
 
 export interface RpcEndpoint {
@@ -219,7 +220,7 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
 
         if (response.ok) {
           span.setAttribute('wraith.rpc.status', response.status);
-          const data = (await deadline.read(response.json())) as T;
+          const data = JSON.parse((await readBoundedBody(deadline, response, { url })).text) as T;
           // Healthy only once the body is in: an endpoint that sends headers and then stalls
           // must keep counting failures so the circuit breaker can fail over.
           markHealthy(state);
@@ -249,8 +250,16 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
           continue;
         }
 
-        const data = await deadline.read(response.json()).catch(() => ({}));
-        throw new RPCRequestError(url, response.status, JSON.stringify(data));
+        const failure = await readBoundedBody(deadline, response, {
+          url,
+          maxBytes: MAX_ERROR_BODY_CHARS,
+          truncate: true,
+        }).catch(() => undefined);
+        throw new RPCRequestError(
+          url,
+          response.status,
+          failure?.text ? truncateErrorText(failure.text) : undefined,
+        );
       } catch (err) {
         deadline.dispose();
         if (
