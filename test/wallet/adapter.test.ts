@@ -5,7 +5,7 @@ import { deriveStealthKeys as deriveSolanaKeys } from '../../src/chains/solana/k
 import { STEALTH_SIGNING_MESSAGE as SOLANA_MESSAGE } from '../../src/chains/solana/constants';
 import { deriveStealthKeys as deriveStellarKeys } from '../../src/chains/stellar/keys';
 import { STEALTH_SIGNING_MESSAGE as STELLAR_MESSAGE } from '../../src/chains/stellar/constants';
-import { deriveStealthKeysFromWallet } from '../../src/wallet/adapter';
+import { deriveStealthKeysFromWallet, WalletStaleSessionError } from '../../src/wallet/adapter';
 import { FreighterWalletAdapter } from '../../src/wallet/adapters/freighter';
 import { SolanaWalletAdapter } from '../../src/wallet/adapters/solana';
 import { ViemWalletAdapter } from '../../src/wallet/adapters/viem';
@@ -48,6 +48,57 @@ describe('deriveStealthKeysFromWallet', () => {
 
     expect(new TextDecoder().decode(signMessage.mock.calls[0][0])).toBe(SOLANA_MESSAGE);
     expect(keys).toEqual(deriveSolanaKeys(signature));
+  });
+
+  test('rejects and zeroizes signature if Stellar account changes during signing', async () => {
+    let address = 'GSTART';
+    const signature = new Uint8Array(64).fill(0x77);
+    await expect(
+      deriveStealthKeysFromWallet({
+        chain: 'stellar',
+        getAddress: async () => address,
+        signMessage: async () => {
+          address = 'GSWITCHED';
+          return signature;
+        },
+      }),
+    ).rejects.toBeInstanceOf(WalletStaleSessionError);
+    expect(signature.every((b) => b === 0)).toBe(true);
+  });
+
+  test('rejects if EVM network changes during signing', async () => {
+    let network = 'eip155:1';
+    const signature = `0x${'88'.repeat(65)}` as `0x${string}`;
+    await expect(
+      deriveStealthKeysFromWallet({
+        chain: 'evm',
+        getAddress: async () => '0x1234',
+        getNetwork: async () => network,
+        signMessage: async () => {
+          network = 'eip155:10';
+          return signature;
+        },
+      }),
+    ).rejects.toBeInstanceOf(WalletStaleSessionError);
+  });
+
+  test('rejects if aborted before or during Solana signing', async () => {
+    const controller = new AbortController();
+    const signature = new Uint8Array(64).fill(0x99);
+    await expect(
+      deriveStealthKeysFromWallet(
+        {
+          chain: 'solana',
+          getAddress: async () => 'So1ana',
+          signMessage: async () => {
+            controller.abort('user cancelled');
+            return signature;
+          },
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toBeInstanceOf(WalletStaleSessionError);
+    expect(signature.every((b) => b === 0)).toBe(true);
   });
 });
 
