@@ -100,6 +100,25 @@ describe('deriveStealthKeysFromWallet', () => {
     ).rejects.toBeInstanceOf(WalletStaleSessionError);
     expect(signature.every((b) => b === 0)).toBe(true);
   });
+
+  test('rejects without signing if aborted during an account lookup', async () => {
+    const controller = new AbortController();
+    const signMessage = vi.fn(async () => new Uint8Array(64).fill(0xaa));
+    await expect(
+      deriveStealthKeysFromWallet(
+        {
+          chain: 'stellar',
+          getAddress: async () => {
+            controller.abort('user cancelled');
+            return 'GSTART';
+          },
+          signMessage,
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toBeInstanceOf(WalletStaleSessionError);
+    expect(signMessage).not.toHaveBeenCalled();
+  });
 });
 
 describe('reference wallet adapters', () => {

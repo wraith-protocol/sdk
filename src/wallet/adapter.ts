@@ -102,7 +102,22 @@ export async function deriveStealthKeysFromWallet(
   }
 
   const startAddress = await adapter.getAddress();
+  if (signal?.aborted) {
+    throw new WalletStaleSessionError({
+      chain: adapter.chain,
+      reason: 'derivation aborted during account lookup',
+      cause: signal.reason,
+    });
+  }
+
   const startNetwork = adapter.getNetwork ? await adapter.getNetwork() : undefined;
+  if (signal?.aborted) {
+    throw new WalletStaleSessionError({
+      chain: adapter.chain,
+      reason: 'derivation aborted during network lookup',
+      cause: signal.reason,
+    });
+  }
 
   const verifySession = async (signature: Uint8Array | HexString): Promise<void> => {
     const zeroize = () => {
