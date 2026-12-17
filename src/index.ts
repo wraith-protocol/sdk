@@ -22,6 +22,7 @@ export type {
 } from './scanner-pool';
 export {
   deriveStealthKeysFromWallet,
+  WalletStaleSessionError,
   FreighterWalletAdapter,
   createFreighterWalletAdapter,
   ViemWalletAdapter,
@@ -34,6 +35,7 @@ export {
   watchWalletEvents,
 } from './wallet';
 export type {
+  DeriveStealthKeysOptions,
   WalletAdapterChain,
   BaseWalletAdapter,
   StellarWalletAdapter,
