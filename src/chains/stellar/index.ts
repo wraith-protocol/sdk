@@ -170,10 +170,24 @@ export type { HorizonCallOptions } from './request';
 
 export {
   DEFAULT_STELLAR_NAME_TTL_MS,
+  STELLAR_NAME_CONTRACT_RULES,
+  STELLAR_NAME_ERROR_CODES,
+  stellarNameErrorFromCode,
   normalizeStellarName,
   resolveStellarName,
   clearStellarNameCache,
   getStellarNameDefaultTtl,
   setStellarNameDefaultTtl,
+  buildRegisterSubdomainTransaction,
+  buildUpdateNameTransaction,
+  buildReleaseNameTransaction,
+  simulateStellarNameTransaction,
 } from './names';
-export type { ResolveStellarNameOptions } from './names';
+export type {
+  ResolveStellarNameOptions,
+  StellarNameTransactionOptions,
+  BuildRegisterSubdomainOptions,
+  BuildUpdateNameOptions,
+  BuildReleaseNameOptions,
+  BuiltStellarNameTransaction,
+} from './names';
