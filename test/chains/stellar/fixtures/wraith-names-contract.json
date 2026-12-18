@@ -1,0 +1,70 @@
+{
+  "source": {
+    "repo": "wraith-protocol/contracts",
+    "path": "stellar/wraith-names/src/lib.rs",
+    "ref": "develop",
+    "commit": "83845d52e7"
+  },
+  "nameRules": {
+    "minNameLength": 3,
+    "minLabelLength": 3,
+    "maxNameLength": 32,
+    "maxSubdomainDepth": 1
+  },
+  "errorCodes": {
+    "NameTaken": 1,
+    "NameTooShort": 2,
+    "NameTooLong": 3,
+    "InvalidNameCharacter": 4,
+    "InvalidMetaAddress": 5,
+    "NameNotFound": 6,
+    "NotOwner": 7,
+    "SignatureExpired": 8,
+    "SignatureReplay": 9,
+    "InvalidSigner": 10,
+    "NotGuardian": 11,
+    "NoProposal": 12,
+    "ProposalAlreadyExists": 13,
+    "AlreadyApproved": 14,
+    "DelayNotElapsed": 15,
+    "ThresholdNotMet": 16,
+    "TooManyGuardians": 17,
+    "InvalidThreshold": 18,
+    "InvalidExtendLedger": 19,
+    "ParentNotFound": 20,
+    "MultisigNotInitialized": 21,
+    "MultisigAlreadyInitialized": 22,
+    "NotSigner": 23,
+    "RotationAlreadyPending": 24,
+    "NoPendingRotation": 25,
+    "AlreadyApprovedRotation": 26,
+    "QuorumNotMet": 27,
+    "TimelockNotElapsed": 28,
+    "NameTooDeep": 29,
+    "BulkLimitExceeded": 30,
+    "PremiumAuctionRequired": 31,
+    "Paused": 32,
+    "AuctionsNotInitialized": 1600,
+    "AuctionInProgress": 1601
+  },
+  "validNames": [
+    ["alice", "alice"],
+    ["alice.wraith", "alice"],
+    ["payments.alice", "payments.alice"],
+    ["payments.alice.wraith", "payments.alice"],
+    ["abc.def", "abc.def"],
+    ["a1b.c2d", "a1b.c2d"]
+  ],
+  "invalidNames": [
+    "ab",
+    "a.alice",
+    "ab.alice",
+    "alice.",
+    ".alice",
+    "alice.bob.carol",
+    "Alice",
+    "alice_bob",
+    "alice-bob",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+}
