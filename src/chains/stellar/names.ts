@@ -75,6 +75,8 @@ export const STELLAR_NAME_ERROR_CODES = {
   BulkLimitExceeded: 30,
   PremiumAuctionRequired: 31,
   Paused: 32,
+  AuctionsNotInitialized: 1600,
+  AuctionInProgress: 1601,
 } as const;
 
 /**
@@ -486,7 +488,7 @@ export interface StellarNameTransactionOptions {
   fee?: string;
   /** Relative transaction timeout in seconds. Defaults to 180. */
   timeoutSeconds?: number;
-  /** Explicit ledger time bounds (mutually exclusive with `timeoutSeconds` timeout). */
+  /** Explicit ledger time bounds (overrides `timeoutSeconds` when provided). */
   timeBounds?: StellarTimeBounds;
 }
 
@@ -594,9 +596,10 @@ function buildNamesTransaction(
           },
         }
       : {}),
-  })
-    .addOperation(contract.call(method, ...args))
-    .setTimeout(options.timeoutSeconds ?? 180);
+  }).addOperation(contract.call(method, ...args));
+  if (!options.timeBounds) {
+    builder.setTimeout(options.timeoutSeconds ?? 180);
+  }
   return { transaction: builder.build(), contractId, rpcUrl, networkPassphrase };
 }
 
@@ -678,7 +681,6 @@ export async function simulateStellarNameTransaction(
   input: Transaction | BuiltStellarNameTransaction,
   options: {
     rpcUrl?: string;
-    networkPassphrase?: string;
     signal?: AbortSignal;
     name?: string;
   } = {},
@@ -714,13 +716,6 @@ export async function simulateStellarNameTransaction(
     }
     if (/NameNotFound|ParentNotFound/i.test(detail)) {
       throw new NameNotFoundError(name);
-    }
-    if (/wrong\s*network|network\s*passphrase|passphrase\s*mismatch/i.test(detail)) {
-      throw new WalletWrongNetworkError({
-        chain: 'stellar',
-        expectedNetwork: options.networkPassphrase ?? 'testnet',
-        reason: detail,
-      });
     }
     throw new RPCRequestError(fallbackUrl, 502, detail);
   }

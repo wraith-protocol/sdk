@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const { mockSimulateTransaction } = vi.hoisted(() => ({
   mockSimulateTransaction: vi.fn(),
@@ -15,7 +17,7 @@ vi.mock('@stellar/stellar-sdk', async (importOriginal) => {
   return { ...actual, rpc: { ...actual.rpc, Server } };
 });
 
-import { Account, TransactionBuilder, rpc, xdr } from '@stellar/stellar-sdk';
+import { rpc, xdr } from '@stellar/stellar-sdk';
 import {
   InsufficientAuthError,
   InvalidMetaAddressError,
@@ -37,6 +39,9 @@ import {
 } from '../../../src/chains/stellar/names';
 
 const PASSPHRASE = 'Test SDF Network ; September 2015';
+const contractFixture = JSON.parse(
+  readFileSync(join(import.meta.dirname, './fixtures/wraith-names-contract.json'), 'utf8'),
+);
 const OWNER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 const keys = deriveStealthKeys(new Uint8Array(64).fill(7));
 const metaAddress = encodeStealthMetaAddress(keys.spendingPubKey, keys.viewingPubKey);
@@ -197,35 +202,39 @@ describe('Stellar Wraith Names transaction builders', () => {
     await expect(simulateStellarNameTransaction(built)).rejects.toBeInstanceOf(NameNotFoundError);
   });
 
-  it('agrees with contract fixture vectors for name rules and error codes', () => {
-    expect(STELLAR_NAME_CONTRACT_RULES).toEqual({
-      minLabelLength: 3,
-      maxNameLength: 32,
-      maxSubdomainDepth: 1,
+  it('preserves explicit time bounds without applying a relative timeout', () => {
+    const built = buildRegisterSubdomainTransaction({
+      ...base,
+      owner: OWNER,
+      parent: 'alice',
+      label: 'payments',
+      metaAddress,
+      timeBounds: { minTime: 1000, maxTime: 2000 },
+      timeoutSeconds: 999,
     });
-    expect(normalizeStellarName('payments.alice.wraith')).toBe('payments.alice');
-    expect(() => normalizeStellarName(`${'a'.repeat(30)}.alice`)).toThrow(InvalidNameError);
-    expect(() => normalizeStellarName('ab.alice')).toThrow(InvalidNameError);
-    expect(() => normalizeStellarName('a.b.c')).toThrow(InvalidNameError);
+    expect(built.transaction.timeBounds).toEqual({
+      minTime: '1000',
+      maxTime: '2000',
+    });
+  });
 
-    expect(STELLAR_NAME_ERROR_CODES).toMatchObject({
-      NameTaken: 1,
-      NameTooShort: 2,
-      NameTooLong: 3,
-      InvalidNameCharacter: 4,
-      InvalidMetaAddress: 5,
-      NameNotFound: 6,
-      NotOwner: 7,
-      ParentNotFound: 20,
-      NameTooDeep: 29,
-      Paused: 32,
+  it('agrees with wraith-names contract fixture vectors for name rules and errors', () => {
+    expect(STELLAR_NAME_CONTRACT_RULES).toEqual({
+      minLabelLength: contractFixture.nameRules.minLabelLength,
+      maxNameLength: contractFixture.nameRules.maxNameLength,
+      maxSubdomainDepth: contractFixture.nameRules.maxSubdomainDepth,
     });
+    expect(STELLAR_NAME_ERROR_CODES).toEqual(contractFixture.errorCodes);
+
+    for (const [raw, normalized] of contractFixture.validNames) {
+      expect(normalizeStellarName(raw)).toBe(normalized);
+    }
+    for (const invalid of contractFixture.invalidNames) {
+      expect(() => normalizeStellarName(invalid)).toThrow(InvalidNameError);
+    }
+
     expect(stellarNameErrorFromCode(20, 'pay.alice')).toBeInstanceOf(NameNotFoundError);
     expect(stellarNameErrorFromCode(7, 'pay.alice')).toBeInstanceOf(InsufficientAuthError);
     expect(stellarNameErrorFromCode(3, 'alice')).toBeInstanceOf(InvalidNameError);
   });
 });
-
-// Keep unused import guard for TransactionBuilder typing parity with names tests.
-void Account;
-void TransactionBuilder;

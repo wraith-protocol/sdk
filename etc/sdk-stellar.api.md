@@ -772,7 +772,6 @@ export function signWithScalar(message: Uint8Array, scalar: bigint, publicKey: U
 // @public
 export function simulateStellarNameTransaction(input: Transaction | BuiltStellarNameTransaction, options?: {
     rpcUrl?: string;
-    networkPassphrase?: string;
     signal?: AbortSignal;
     name?: string;
 }): Promise<rpc.Api.SimulateTransactionResponse>;
@@ -880,6 +879,8 @@ export const STELLAR_NAME_ERROR_CODES: {
     readonly BulkLimitExceeded: 30;
     readonly PremiumAuctionRequired: 31;
     readonly Paused: 32;
+    readonly AuctionsNotInitialized: 1600;
+    readonly AuctionInProgress: 1601;
 };
 
 // @public

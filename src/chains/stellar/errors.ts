@@ -421,14 +421,27 @@ const NAMES_ERRORS: SorobanContractError[] = [
   {
     code: 31,
     name: 'PremiumAuctionRequired',
-    description: 'The premium name (4 characters or fewer) can only be obtained through auction.',
-    suggestedFix: 'Use the sealed-bid auction flow for short premium names.',
+    description:
+      'Top-level names of 4 characters or fewer are premium during the auction window and can only be obtained through auction.',
+    suggestedFix: 'Use the sealed-bid auction flow for short top-level names.',
   },
   {
     code: 32,
     name: 'Paused',
     description: 'The Wraith Names contract is paused.',
     suggestedFix: 'Wait for the contract to be unpaused before submitting.',
+  },
+  {
+    code: 1600,
+    name: 'AuctionsNotInitialized',
+    description: 'The auction subsystem has not been initialised.',
+    suggestedFix: 'Initialise the auction subsystem before using auction operations.',
+  },
+  {
+    code: 1601,
+    name: 'AuctionInProgress',
+    description: 'An auction has a revealed winner and has not settled yet.',
+    suggestedFix: 'Settle the in-progress auction before rotating the auction admin.',
   },
 ];
 
