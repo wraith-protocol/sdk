@@ -1,3 +1,7 @@
+// AUTO-GENERATED FILE — DO NOT EDIT BY HAND.
+// Source: manifests/contracts-manifest.json
+// Revision: wraith-protocol/contracts@83845d52e7a33d38025c24aa51a0aea0aab14466
+// Regenerate with: pnpm deployments:generate
 import { UnsupportedAssetError } from '../../errors';
 import type { HexString } from './types';
 
@@ -12,6 +16,15 @@ export interface EVMChainDeployment {
     registry: HexString;
     sender: HexString;
     names: HexString;
+  };
+  /** Canonical manifest record and revision this deployment was generated from. */
+  manifest: {
+    repository: string;
+    revision: string;
+    schemaVersion: number;
+    chain: 'evm';
+    network: string;
+    networkId: string;
   };
 }
 
@@ -29,13 +42,20 @@ export const DEPLOYMENTS: Record<string, EVMChainDeployment> = {
       sender: '0x226C5eb4e139D9fa01cc09eA318638b090b12095',
       names: '0x3d46f709a99A3910f52bD292211Eb5D557F882D6',
     },
+    manifest: {
+      repository: 'wraith-protocol/contracts',
+      revision: '83845d52e7a33d38025c24aa51a0aea0aab14466',
+      schemaVersion: 1,
+      chain: 'evm',
+      network: 'horizen-testnet',
+      networkId: '2651420',
+    },
   },
 };
 
 export function getDeployment(chain: string): EVMChainDeployment {
-  const deployment = DEPLOYMENTS[chain];
-  if (!deployment) {
+  if (!Object.prototype.hasOwnProperty.call(DEPLOYMENTS, chain)) {
     throw new UnsupportedAssetError('native', chain);
   }
-  return deployment;
+  return DEPLOYMENTS[chain];
 }

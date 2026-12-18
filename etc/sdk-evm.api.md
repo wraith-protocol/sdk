@@ -346,6 +346,14 @@ export interface EVMChainDeployment {
     };
     // (undocumented)
     explorerUrl: string;
+    manifest: {
+        repository: string;
+        revision: string;
+        schemaVersion: number;
+        chain: 'evm';
+        network: string;
+        networkId: string;
+    };
     // (undocumented)
     name: string;
     // (undocumented)

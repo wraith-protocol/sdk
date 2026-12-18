@@ -271,6 +271,14 @@ export interface CKBChainDeployment {
     };
     // (undocumented)
     explorerUrl: string;
+    manifest: {
+        repository: string;
+        revision: string;
+        schemaVersion: number;
+        chain: 'ckb';
+        network: string;
+        networkId: string;
+    };
     // (undocumented)
     network: string;
     // (undocumented)

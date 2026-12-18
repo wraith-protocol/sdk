@@ -1,3 +1,7 @@
+// AUTO-GENERATED FILE — DO NOT EDIT BY HAND.
+// Source: manifests/contracts-manifest.json
+// Revision: wraith-protocol/contracts@83845d52e7a33d38025c24aa51a0aea0aab14466
+// Regenerate with: pnpm deployments:generate
 import { UnsupportedAssetError } from '../../errors';
 
 export interface StellarChainDeployment {
@@ -21,6 +25,15 @@ export interface StellarChainDeployment {
     /** Contract that resolves Wraith names to stealth meta-addresses. */
     names: string;
   };
+  /** Canonical manifest record and revision this deployment was generated from. */
+  manifest: {
+    repository: string;
+    revision: string;
+    schemaVersion: number;
+    chain: 'stellar';
+    network: string;
+    networkId: string;
+  };
 }
 
 /**
@@ -40,6 +53,14 @@ export const DEPLOYMENTS: Record<string, StellarChainDeployment> = {
     contracts: {
       announcer: 'CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL',
       names: 'CDEMB3MAE62ZOCCKZPTYSXR5CS5WVENPOU5MDVK4PNKTZXFVDC74AFBV',
+    },
+    manifest: {
+      repository: 'wraith-protocol/contracts',
+      revision: '83845d52e7a33d38025c24aa51a0aea0aab14466',
+      schemaVersion: 1,
+      chain: 'stellar',
+      network: 'stellar-testnet',
+      networkId: 'Test SDF Network ; September 2015',
     },
   },
 };
@@ -65,9 +86,8 @@ export const DEPLOYMENTS: Record<string, StellarChainDeployment> = {
  * @see {@link fetchAnnouncements}
  */
 export function getDeployment(chain: string): StellarChainDeployment {
-  const deployment = DEPLOYMENTS[chain];
-  if (!deployment) {
+  if (!Object.prototype.hasOwnProperty.call(DEPLOYMENTS, chain)) {
     throw new UnsupportedAssetError('native', chain);
   }
-  return deployment;
+  return DEPLOYMENTS[chain];
 }

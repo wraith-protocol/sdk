@@ -392,6 +392,14 @@ export interface SolanaChainDeployment {
     };
     // (undocumented)
     explorerUrl: string;
+    manifest: {
+        repository: string;
+        revision: string;
+        schemaVersion: number;
+        chain: 'solana';
+        network: string;
+        networkId: string;
+    };
     // (undocumented)
     rpcUrl: string;
 }

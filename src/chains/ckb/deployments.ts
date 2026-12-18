@@ -1,3 +1,7 @@
+// AUTO-GENERATED FILE — DO NOT EDIT BY HAND.
+// Source: manifests/contracts-manifest.json
+// Revision: wraith-protocol/contracts@83845d52e7a33d38025c24aa51a0aea0aab14466
+// Regenerate with: pnpm deployments:generate
 import { UnsupportedAssetError } from '../../errors';
 
 export interface CKBChainDeployment {
@@ -12,6 +16,15 @@ export interface CKBChainDeployment {
     stealthLock: { txHash: string; index: number };
     ckbAuth: { txHash: string; index: number };
     namesType: { txHash: string; index: number };
+  };
+  /** Canonical manifest record and revision this deployment was generated from. */
+  manifest: {
+    repository: string;
+    revision: string;
+    schemaVersion: number;
+    chain: 'ckb';
+    network: string;
+    networkId: string;
   };
 }
 
@@ -38,13 +51,20 @@ export const DEPLOYMENTS: Record<string, CKBChainDeployment> = {
         index: 0,
       },
     },
+    manifest: {
+      repository: 'wraith-protocol/contracts',
+      revision: '83845d52e7a33d38025c24aa51a0aea0aab14466',
+      schemaVersion: 1,
+      chain: 'ckb',
+      network: 'ckb-testnet',
+      networkId: '0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606',
+    },
   },
 };
 
 export function getDeployment(chain: string = 'ckb'): CKBChainDeployment {
-  const deployment = DEPLOYMENTS[chain];
-  if (!deployment) {
+  if (!Object.prototype.hasOwnProperty.call(DEPLOYMENTS, chain)) {
     throw new UnsupportedAssetError('native', chain);
   }
-  return deployment;
+  return DEPLOYMENTS[chain];
 }

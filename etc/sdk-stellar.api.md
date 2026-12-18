@@ -810,6 +810,14 @@ export interface StellarChainDeployment {
         names: string;
     };
     horizonUrl: string;
+    manifest: {
+        repository: string;
+        revision: string;
+        schemaVersion: number;
+        chain: 'stellar';
+        network: string;
+        networkId: string;
+    };
     network: string;
     networkPassphrase: string;
     sorobanUrl: string;
