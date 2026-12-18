@@ -14,6 +14,10 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    poolOptions: {
+      forks: { execArgv: ['--expose-gc'] },
+      threads: { execArgv: ['--expose-gc'] },
+    },
     typecheck: {
       include: ['**/*.test-d.ts'],
     },

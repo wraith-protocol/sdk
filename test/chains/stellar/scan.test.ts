@@ -560,9 +560,11 @@ describe('scanAnnouncementsStream', () => {
     }
 
     async function measureHeapDelta(count: number): Promise<number> {
-      if (typeof (global as { gc?: () => void }).gc === 'function') {
-        (global as { gc?: () => void }).gc!();
+      const forceGc = (global as { gc?: () => void }).gc;
+      if (typeof forceGc !== 'function') {
+        throw new Error('Memory-bounded scan test requires Node to run with --expose-gc');
       }
+      forceGc();
       const before = process.memoryUsage().heapUsed;
       // window=64 (default) — peak memory O(64) regardless of total count
       for await (const _ of scanAnnouncementsStream(
@@ -573,9 +575,7 @@ describe('scanAnnouncementsStream', () => {
       )) {
         // no matches expected — schemeId=99 filtered immediately
       }
-      if (typeof (global as { gc?: () => void }).gc === 'function') {
-        (global as { gc?: () => void }).gc!();
-      }
+      forceGc();
       return Math.max(process.memoryUsage().heapUsed - before, 1);
     }
 

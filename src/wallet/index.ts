@@ -1,5 +1,6 @@
-export { deriveStealthKeysFromWallet } from './adapter';
+export { deriveStealthKeysFromWallet, WalletStaleSessionError } from './adapter';
 export type {
+  DeriveStealthKeysOptions,
   WalletAdapterChain,
   BaseWalletAdapter,
   StellarWalletAdapter,

@@ -1,5 +1,6 @@
 import { execSync } from 'node:child_process';
 import { accessSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 /**
  * security-audit.mjs
@@ -19,14 +20,14 @@ import { accessSync, readFileSync } from 'node:fs';
  * Usage: node scripts/security-audit.mjs
  */
 
-const REPO_ROOT = new URL('..', import.meta.url).pathname;
-const ALLOWLIST_PATH = new URL('../security-audit.allowlist.json', import.meta.url).pathname;
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const ALLOWLIST_PATH = fileURLToPath(new URL('../security-audit.allowlist.json', import.meta.url));
 
 // Resolve a pnpm binary that can read this repo's pnpm 10 lockfile. In CI,
 // `pnpm/action-setup@v4` (version 10) puts pnpm 10 on `PATH`; locally and after
 // any workspace install, `node_modules/.bin/pnpm` is pnpm 10 as well.
 function resolvePnpm() {
-  const local = new URL('../node_modules/.bin/pnpm', import.meta.url).pathname;
+  const local = fileURLToPath(new URL('../node_modules/.bin/pnpm', import.meta.url));
   try {
     accessSync(local);
     return local;
