@@ -282,8 +282,21 @@ Unlike `signMessage()` and `getAddress()`, `getNetwork()` is new and rejects
 with normalised `WraithWalletError`s.
 
 The signatures used to derive stealth keys do not depend on the network, so
-`deriveStealthKeysFromWallet()` does not check it. Use `assertWalletNetwork()`
-where your app needs the wallet on a particular network.
+`deriveStealthKeysFromWallet()` checks that the account and, when available,
+the network remain unchanged while the signature is in flight. It does not
+assert that the wallet is on a particular network; use `assertWalletNetwork()`
+when your app requires a specific one. An `AbortSignal` can also discard a
+pending derivation when the app observes a wallet event:
+
+```ts
+const controller = new AbortController();
+// Call controller.abort() from your existing account/network event listener.
+const keys = await deriveStealthKeysFromWallet(wallet, { signal: controller.signal });
+```
+
+Abort the controller from your existing account, network or disconnect
+listener. A stale session rejects with `WalletStaleSessionError`; no keys are
+returned, and byte-array signatures are cleared.
 
 ---
 

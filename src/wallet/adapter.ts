@@ -123,33 +123,38 @@ export async function deriveStealthKeysFromWallet(
     const zeroize = () => {
       if (signature instanceof Uint8Array) signature.fill(0);
     };
+    const rejectStale = (reason: string, cause?: unknown): never => {
+      zeroize();
+      throw new WalletStaleSessionError({ chain: adapter.chain, reason, cause });
+    };
 
     if (signal?.aborted) {
-      zeroize();
-      throw new WalletStaleSessionError({
-        chain: adapter.chain,
-        reason: 'derivation aborted during signing',
-        cause: signal.reason,
-      });
+      rejectStale('derivation aborted during signing', signal.reason);
     }
 
-    const endAddress = await adapter.getAddress();
+    const endAddress = await adapter
+      .getAddress()
+      .catch((cause) =>
+        rejectStale('wallet account became unavailable during session verification', cause),
+      );
+    if (signal?.aborted) {
+      rejectStale('derivation aborted during account verification', signal.reason);
+    }
     if (endAddress !== startAddress) {
-      zeroize();
-      throw new WalletStaleSessionError({
-        chain: adapter.chain,
-        reason: 'wallet account changed during signing',
-      });
+      rejectStale('wallet account changed during signing');
     }
 
     if (adapter.getNetwork) {
-      const endNetwork = await adapter.getNetwork();
+      const endNetwork = await adapter
+        .getNetwork()
+        .catch((cause) =>
+          rejectStale('wallet network became unavailable during session verification', cause),
+        );
+      if (signal?.aborted) {
+        rejectStale('derivation aborted during network verification', signal.reason);
+      }
       if (endNetwork !== startNetwork) {
-        zeroize();
-        throw new WalletStaleSessionError({
-          chain: adapter.chain,
-          reason: 'wallet network changed during signing',
-        });
+        rejectStale('wallet network changed during signing');
       }
     }
   };

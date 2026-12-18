@@ -66,6 +66,39 @@ describe('deriveStealthKeysFromWallet', () => {
     expect(signature.every((b) => b === 0)).toBe(true);
   });
 
+  test('rejects and zeroizes signature if Solana account changes during signing', async () => {
+    let address = 'SoSTART';
+    const signature = new Uint8Array(64).fill(0x78);
+    await expect(
+      deriveStealthKeysFromWallet({
+        chain: 'solana',
+        getAddress: async () => address,
+        signMessage: async () => {
+          address = 'SoSWITCHED';
+          return signature;
+        },
+      }),
+    ).rejects.toBeInstanceOf(WalletStaleSessionError);
+    expect(signature.every((b) => b === 0)).toBe(true);
+  });
+
+  test('rejects and zeroizes if the account disconnects during verification', async () => {
+    const signature = new Uint8Array(64).fill(0x79);
+    let addressLookups = 0;
+    await expect(
+      deriveStealthKeysFromWallet({
+        chain: 'stellar',
+        getAddress: async () => {
+          addressLookups += 1;
+          if (addressLookups === 2) throw new Error('wallet disconnected');
+          return 'GSTART';
+        },
+        signMessage: async () => signature,
+      }),
+    ).rejects.toBeInstanceOf(WalletStaleSessionError);
+    expect(signature.every((b) => b === 0)).toBe(true);
+  });
+
   test('rejects if EVM network changes during signing', async () => {
     let network = 'eip155:1';
     const signature = `0x${'88'.repeat(65)}` as `0x${string}`;
@@ -99,6 +132,48 @@ describe('deriveStealthKeysFromWallet', () => {
       ),
     ).rejects.toBeInstanceOf(WalletStaleSessionError);
     expect(signature.every((b) => b === 0)).toBe(true);
+  });
+
+  test('rejects and zeroizes if aborted during post-sign account verification', async () => {
+    const controller = new AbortController();
+    const signature = new Uint8Array(64).fill(0x9a);
+    let addressLookups = 0;
+    await expect(
+      deriveStealthKeysFromWallet(
+        {
+          chain: 'stellar',
+          getAddress: async () => {
+            addressLookups += 1;
+            if (addressLookups === 2) controller.abort('account changed');
+            return 'GSTART';
+          },
+          signMessage: async () => signature,
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toBeInstanceOf(WalletStaleSessionError);
+    expect(signature.every((b) => b === 0)).toBe(true);
+  });
+
+  test('rejects and zeroizes if aborted during post-sign network verification', async () => {
+    const controller = new AbortController();
+    const signature = `0x${'ab'.repeat(65)}` as `0x${string}`;
+    let networkLookups = 0;
+    await expect(
+      deriveStealthKeysFromWallet(
+        {
+          chain: 'evm',
+          getAddress: async () => '0x1234',
+          getNetwork: async () => {
+            networkLookups += 1;
+            if (networkLookups === 2) controller.abort('network changed');
+            return 'eip155:1';
+          },
+          signMessage: async () => signature,
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toBeInstanceOf(WalletStaleSessionError);
   });
 
   test('rejects without signing if aborted during an account lookup', async () => {
