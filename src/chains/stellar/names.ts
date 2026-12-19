@@ -16,6 +16,9 @@ import { decodeStealthMetaAddress, encodeStealthMetaAddress } from './meta-addre
 /** Default in-memory TTL for resolved Stellar `.wraith` names (5 minutes). */
 export const DEFAULT_STELLAR_NAME_TTL_MS = 5 * 60 * 1000;
 
+/** Default maximum number of positive Stellar `.wraith` name resolutions held in memory. */
+export const DEFAULT_STELLAR_NAME_CACHE_MAX_ENTRIES = 1_000;
+
 const MIN_NAME_LEN = 3;
 const MAX_NAME_LEN = 32;
 const LABEL_PATTERN = /^[a-z0-9]+$/;
@@ -48,6 +51,68 @@ interface CachedNameEntry {
 
 const NAME_CACHE = new Map<string, CachedNameEntry>();
 let defaultTtlMs = DEFAULT_STELLAR_NAME_TTL_MS;
+let maxCacheEntries = DEFAULT_STELLAR_NAME_CACHE_MAX_ENTRIES;
+let nextExpiryAt = Infinity;
+
+function pruneExpiredEntries(now: number): void {
+  if (NAME_CACHE.size === 0 || now < nextExpiryAt) return;
+  let earliest = Infinity;
+  for (const [key, entry] of NAME_CACHE) {
+    if (entry.expiresAt <= now) {
+      NAME_CACHE.delete(key);
+    } else if (entry.expiresAt < earliest) {
+      earliest = entry.expiresAt;
+    }
+  }
+  nextExpiryAt = earliest;
+}
+
+function evictOverflowEntries(targetMax: number): void {
+  if (targetMax <= 0) {
+    NAME_CACHE.clear();
+    nextExpiryAt = Infinity;
+    return;
+  }
+  while (NAME_CACHE.size > targetMax) {
+    const oldestKey = NAME_CACHE.keys().next().value;
+    if (oldestKey === undefined) break;
+    NAME_CACHE.delete(oldestKey);
+  }
+  if (NAME_CACHE.size === 0) {
+    nextExpiryAt = Infinity;
+  }
+}
+
+function getCachedName(cacheKey: string, now: number): string | undefined {
+  pruneExpiredEntries(now);
+  const cached = NAME_CACHE.get(cacheKey);
+  if (!cached) return undefined;
+  if (cached.expiresAt <= now) {
+    NAME_CACHE.delete(cacheKey);
+    return undefined;
+  }
+  // Refresh insertion order for LRU eviction.
+  NAME_CACHE.delete(cacheKey);
+  NAME_CACHE.set(cacheKey, cached);
+  return cached.metaAddress;
+}
+
+function setCachedName(cacheKey: string, metaAddress: string, ttl: number, now: number): void {
+  pruneExpiredEntries(now);
+  if (ttl <= 0 || maxCacheEntries <= 0) return;
+
+  if (NAME_CACHE.has(cacheKey)) {
+    NAME_CACHE.delete(cacheKey);
+  } else if (NAME_CACHE.size >= maxCacheEntries) {
+    evictOverflowEntries(maxCacheEntries - 1);
+  }
+
+  const expiresAt = now + ttl;
+  NAME_CACHE.set(cacheKey, { metaAddress, expiresAt });
+  if (expiresAt < nextExpiryAt) {
+    nextExpiryAt = expiresAt;
+  }
+}
 
 /**
  * Normalizes and validates a Stellar `.wraith` name according to the on-chain
@@ -264,16 +329,16 @@ export async function resolveStellarName(
   }
 
   const ttl = options.ttlMs ?? defaultTtlMs;
-  const cacheKey = `${deployment.network ?? chain}:${rpcUrl}:${contractId}:${normalized}`;
+  const cacheKey = `${deployment.network ?? chain}\0${networkPassphrase}\0${rpcUrl}\0${contractId}\0${normalized}`;
+  const now = Date.now();
 
   if (!options.bypassCache && ttl > 0) {
-    const cached = NAME_CACHE.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.metaAddress;
+    const cached = getCachedName(cacheKey, now);
+    if (cached !== undefined) {
+      return cached;
     }
-    if (cached) {
-      NAME_CACHE.delete(cacheKey);
-    }
+  } else {
+    pruneExpiredEntries(now);
   }
 
   const server = new rpc.Server(rpcUrl);
@@ -351,10 +416,7 @@ export async function resolveStellarName(
   }
 
   if (ttl > 0) {
-    NAME_CACHE.set(cacheKey, {
-      metaAddress: resolved,
-      expiresAt: Date.now() + ttl,
-    });
+    setCachedName(cacheKey, resolved, ttl, Date.now());
   }
 
   return resolved;
@@ -363,6 +425,27 @@ export async function resolveStellarName(
 /** Clears the in-memory Stellar Wraith Names resolution cache. */
 export function clearStellarNameCache(): void {
   NAME_CACHE.clear();
+  nextExpiryAt = Infinity;
+}
+
+/** Returns the current number of cached Stellar Wraith Name entries. */
+export function getStellarNameCacheSize(): number {
+  return NAME_CACHE.size;
+}
+
+/** Returns the configured maximum number of entries in the Stellar Wraith Names cache. */
+export function getStellarNameCacheMaxEntries(): number {
+  return maxCacheEntries;
+}
+
+/** Sets the maximum number of entries in the Stellar Wraith Names cache (`0` disables caching). */
+export function setStellarNameCacheMaxEntries(maxEntries: number): void {
+  if (!Number.isInteger(maxEntries) || maxEntries < 0) {
+    throw new RangeError(`Expected a non-negative integer cache cap, got ${maxEntries}`);
+  }
+  maxCacheEntries = maxEntries;
+  pruneExpiredEntries(Date.now());
+  evictOverflowEntries(maxEntries);
 }
 
 /** Returns the default in-memory cache TTL (in milliseconds) for {@link resolveStellarName}. */
