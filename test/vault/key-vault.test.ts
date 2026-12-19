@@ -720,6 +720,194 @@ describe('KeyVault', () => {
       const after = await readRawVault(dbName);
       expect(after).toEqual(before);
     });
+
+    it('retries rotation when a concurrent put() runs after getAll() so every entry remains readable', async () => {
+      const dbName = 'concurrent-put-during-rotation';
+      const vault = new KeyVault({
+        dbName,
+        iterations: 1000,
+        idleTimeoutMs: null,
+      });
+
+      await vault.unlock('passphrase-1');
+      await vault.put('alice', { label: 'original-alice', bytes: new Uint8Array([1, 2, 3]) });
+
+      let releaseRotation!: () => void;
+      const rotationPaused = new Promise<void>((resolve) => {
+        const origDeriveKey = crypto.subtle.deriveKey.bind(crypto.subtle);
+        let pausedOnce = false;
+        let deriveCalls = 0;
+
+        vi.spyOn(crypto.subtle, 'deriveKey').mockImplementation((async (...args: any[]) => {
+          deriveCalls += 1;
+          // Call 1: authenticate currentPassphrase; Call 2: derive nextKey AFTER getAll()
+          if (!pausedOnce && deriveCalls === 2) {
+            pausedOnce = true;
+            resolve();
+            await new Promise<void>((resume) => {
+              releaseRotation = resume;
+            });
+          }
+          return (origDeriveKey as any)(...args);
+        }) as any);
+      });
+
+      const rotatePromise = vault.rotate('passphrase-1', {
+        newPassphrase: 'passphrase-2',
+        iterations: 1500,
+        kdfHash: 'SHA-512',
+      });
+
+      await rotationPaused;
+
+      // Concurrent put() while rotation is paused after getAll()
+      await vault.put('bob', { label: 'concurrent-bob', bytes: new Uint8Array([7, 8, 9]) });
+
+      releaseRotation();
+      await rotatePromise;
+      vi.restoreAllMocks();
+
+      // Both entries must be readable under the rotated session
+      expect(await vault.get('alice')).toEqual({
+        label: 'original-alice',
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+      expect(await vault.get('bob')).toEqual({
+        label: 'concurrent-bob',
+        bytes: new Uint8Array([7, 8, 9]),
+      });
+      await vault.lock();
+
+      // Fresh instance must unlock with the rotated passphrase and decrypt every entry
+      const reopened = new KeyVault({
+        dbName,
+        iterations: 1500,
+        kdfHash: 'SHA-512',
+        idleTimeoutMs: null,
+      });
+      await reopened.unlock('passphrase-2');
+      expect(await reopened.get('alice')).toEqual({
+        label: 'original-alice',
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+      expect(await reopened.get('bob')).toEqual({
+        label: 'concurrent-bob',
+        bytes: new Uint8Array([7, 8, 9]),
+      });
+      await reopened.lock();
+    });
+
+    it('prevents a pending unlock() from restoring an unlocked session when lock() or blur occurs mid-flight', async () => {
+      const dbName = 'unlock-lock-race';
+      const setupVault = new KeyVault({
+        dbName,
+        iterations: 1000,
+        idleTimeoutMs: null,
+      });
+      await setupVault.unlock('passphrase-1');
+      await setupVault.put('alice', { secret: 'value' });
+      await setupVault.lock();
+
+      for (const trigger of ['lock', 'blur'] as const) {
+        let releaseDerive!: () => void;
+        let deriveStarted!: () => void;
+        const derivePaused = new Promise<void>((resolve) => {
+          deriveStarted = resolve;
+        });
+
+        const origDeriveKey = crypto.subtle.deriveKey.bind(crypto.subtle);
+        vi.spyOn(crypto.subtle, 'deriveKey').mockImplementation((async (...args: any[]) => {
+          deriveStarted();
+          await new Promise<void>((resume) => {
+            releaseDerive = resume;
+          });
+          return (origDeriveKey as any)(...args);
+        }) as any);
+
+        const vault = new KeyVault({
+          dbName,
+          iterations: 1000,
+          idleTimeoutMs: null,
+        });
+
+        const unlockPromise = vault.unlock('passphrase-1');
+        await derivePaused;
+
+        if (trigger === 'lock') {
+          await vault.lock();
+        } else {
+          windowTarget.dispatchEvent({ type: 'blur' });
+          await Promise.resolve();
+        }
+
+        releaseDerive();
+        await expect(unlockPromise).rejects.toThrow(
+          'KeyVault was locked while unlock was in progress',
+        );
+        await expect(vault.get('alice')).rejects.toThrow('KeyVault is locked');
+        await expect(vault.put('alice', { secret: 'overwrite' })).rejects.toThrow(
+          'KeyVault is locked',
+        );
+
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('prevents a pending rotate() from restoring an unlocked session when blur or lock() occurs mid-flight', async () => {
+      const dbName = 'rotate-blur-race';
+      const vault = new KeyVault({
+        dbName,
+        iterations: 1000,
+        idleTimeoutMs: null,
+      });
+      await vault.unlock('passphrase-1');
+      await vault.put('alice', { secret: 'keep-intact' });
+
+      let releaseDerive!: () => void;
+      let deriveStarted!: () => void;
+      const derivePaused = new Promise<void>((resolve) => {
+        deriveStarted = resolve;
+      });
+
+      const origDeriveKey = crypto.subtle.deriveKey.bind(crypto.subtle);
+      let deriveCalls = 0;
+      vi.spyOn(crypto.subtle, 'deriveKey').mockImplementation((async (...args: any[]) => {
+        deriveCalls += 1;
+        if (deriveCalls === 2) {
+          deriveStarted();
+          await new Promise<void>((resume) => {
+            releaseDerive = resume;
+          });
+        }
+        return (origDeriveKey as any)(...args);
+      }) as any);
+
+      const rotatePromise = vault.rotate('passphrase-1', {
+        newPassphrase: 'passphrase-2',
+        iterations: 1500,
+      });
+
+      await derivePaused;
+      windowTarget.dispatchEvent({ type: 'blur' });
+      await Promise.resolve();
+      releaseDerive();
+
+      await expect(rotatePromise).rejects.toThrow(
+        'KeyVault was locked while rotation was in progress',
+      );
+      await expect(vault.get('alice')).rejects.toThrow('KeyVault is locked');
+      vi.restoreAllMocks();
+
+      // Original vault copy remains intact and unlockable with the original passphrase.
+      const verifyVault = new KeyVault({
+        dbName,
+        iterations: 1000,
+        idleTimeoutMs: null,
+      });
+      await verifyVault.unlock('passphrase-1');
+      expect(await verifyVault.get('alice')).toEqual({ secret: 'keep-intact' });
+      await verifyVault.lock();
+    });
   });
 
   describe('secret buffer clearing', () => {

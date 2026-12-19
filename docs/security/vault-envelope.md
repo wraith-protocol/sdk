@@ -43,7 +43,8 @@ Rotation follows a strict authenticate-before-commit protocol:
 1. Read and decrypt all existing entries with the current key. If any entry fails validation or decryption, abort immediately without modifying IndexedDB.
 2. Generate a fresh 16-byte random salt, derive the replacement key, and encrypt the new `meta` check record and every entry with fresh 12-byte random IVs and v2 AAD.
 3. Decrypt and verify the replacement `meta` check and every replacement entry in memory (comparing decrypted bytes in constant time).
-4. Commit the replacement `meta` and all replacement `entries` in a single multi-store IndexedDB `readwrite` transaction (`['meta', 'entries']`). Existing valid records are never deleted before the replacement authenticates, and any abort or crash before transaction completion rolls back atomically, leaving the last valid copy intact.
+4. Commit the replacement `meta` and all replacement `entries` in a single multi-store IndexedDB `readwrite` transaction (`['meta', 'entries']`) that first re-reads and verifies the live `meta` and `entries` snapshot inside the same transaction. If a concurrent `put()` or rotation mutated the vault while derivation/encryption was in flight, the transaction aborts and retries on the fresh snapshot so no entry is ever stranded under an old key. Existing valid records are never deleted before the replacement authenticates, and any abort or crash before transaction completion rolls back atomically, leaving the last valid copy intact.
+5. Guard pending `unlock()` and `rotate()` calls with a monotonic lock epoch so any concurrent `lock()`, window `blur`, or `visibilitychange` event cancels the in-flight operation and prevents it from restoring an unlocked session afterward.
 
 ## Secret Buffer Clearing
 
