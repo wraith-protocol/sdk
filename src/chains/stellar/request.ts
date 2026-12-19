@@ -1,4 +1,10 @@
-import { HorizonResponseError, RPCAbortedError, RPCRequestError } from '../../errors';
+import {
+  HorizonResponseError,
+  RPCAbortedError,
+  RPCRequestError,
+  RPCTimeoutError,
+} from '../../errors';
+import { MAX_ERROR_BODY_BYTES, MAX_RPC_RESPONSE_BYTES, readCapped } from '../rpcValidation';
 import { AttemptDeadline, resolveTimeouts, type RequestTimeouts } from './timeouts';
 
 /**
@@ -56,11 +62,32 @@ export async function requestHorizonJson(request: HorizonJsonRequest): Promise<u
     if (!response.ok) {
       throw new RPCRequestError(url, response.status, await readErrorBody(deadline, response));
     }
-    if (typeof response.json !== 'function') {
+    const contentLength =
+      typeof response.headers?.get === 'function' ? response.headers.get('content-length') : null;
+    const declaredLength = contentLength === null ? NaN : Number(contentLength);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_RPC_RESPONSE_BYTES) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new HorizonResponseError(
+        url,
+        'body',
+        `${declaredLength} bytes exceeds the ${MAX_RPC_RESPONSE_BYTES} byte limit`,
+      );
+    }
+    if (typeof response.body?.getReader !== 'function' && typeof response.text !== 'function') {
       throw new HorizonResponseError(url, 'body', 'missing');
     }
+    const { text, truncated } = await deadline.read(
+      readCapped(response, MAX_RPC_RESPONSE_BYTES, deadline.signal),
+    );
+    if (truncated) {
+      throw new HorizonResponseError(
+        url,
+        'body',
+        `response is longer than the ${MAX_RPC_RESPONSE_BYTES} byte limit`,
+      );
+    }
     try {
-      return await deadline.read(response.json());
+      return JSON.parse(text) as unknown;
     } catch (err) {
       if (err instanceof SyntaxError) {
         throw new HorizonResponseError(url, 'body', 'not valid JSON');
@@ -74,18 +101,25 @@ export async function requestHorizonJson(request: HorizonJsonRequest): Promise<u
 }
 
 /**
- * Reads an error response's body for `RPCRequestError.responseText`. JSON is compacted to one
- * line. A body that cannot be read leaves the text empty, unless the caller aborted meanwhile.
+ * Reads a bounded snippet of an error response's body for `RPCRequestError.responseText`. JSON is
+ * compacted to one line when not truncated. A body that cannot be read leaves the text empty,
+ * unless the caller aborted meanwhile.
  */
 async function readErrorBody(deadline: AttemptDeadline, response: Response): Promise<string> {
-  if (typeof response.text !== 'function') return '';
-  let text: string;
-  try {
-    text = await deadline.read(response.text());
-  } catch (err) {
-    if (err instanceof RPCAbortedError) throw err;
+  if (typeof response.body?.getReader !== 'function' && typeof response.text !== 'function') {
     return '';
   }
+  let text: string;
+  let truncated: boolean;
+  try {
+    ({ text, truncated } = await deadline.read(
+      readCapped(response, MAX_ERROR_BODY_BYTES, deadline.signal),
+    ));
+  } catch (err) {
+    if (err instanceof RPCAbortedError || err instanceof RPCTimeoutError) throw err;
+    return '';
+  }
+  if (truncated) return text;
   try {
     return JSON.stringify(JSON.parse(text));
   } catch {

@@ -387,9 +387,14 @@ export interface FetchAnnouncementsOptions {
     fromTimestamp?: Date;
     includeV1?: boolean;
     includeV2?: boolean;
+    maxPages?: number;
+    maxResponseBytes?: number;
     parallelism?: number;
+    // Warning: (ae-forgotten-export) The symbol "AnnouncementRetryPolicy" needs to be exported by the entry point index.d.ts
+    retry?: AnnouncementRetryPolicy;
     signal?: AbortSignal;
     sorobanUrl?: string;
+    timeouts?: RequestTimeouts;
     toLedger?: number;
     toTimestamp?: Date;
     viewTagBuckets?: number[];

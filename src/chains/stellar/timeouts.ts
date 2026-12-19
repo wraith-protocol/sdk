@@ -94,6 +94,11 @@ export class AttemptDeadline {
     }
   }
 
+  /** Attempt abort signal, cancelled on timeout or caller abort. */
+  get signal(): AbortSignal | undefined {
+    return this.controller?.signal;
+  }
+
   /** Calls `fetchImpl` with this attempt's abort signal and resolves once the headers arrive. */
   async send(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
     const signal = this.controller?.signal;
