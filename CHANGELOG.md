@@ -75,6 +75,11 @@ All notable changes to the Wraith Protocol SDK will be documented in this file.
   - New `HorizonResponseError` (`WRAITH/NETWORK/HORIZON_RESPONSE`), exported from the package root, carries the URL and the rejected field. A non-2xx status now throws `RPCRequestError` instead of a plain `Error`.
 - **Typed `sdk-agent` status and payment tool-call validation** (issue #238): `WraithAgent.getStatus()` now returns a typed `Promise<AgentStatus>` instead of `Promise<any>`, and both `/status` payloads and `scan_payments` tool-call JSON payloads are validated at runtime before use.
   - New `AgentResponseError` (`WRAITH/NETWORK/AGENT_RESPONSE`), exported from both `@wraith-protocol/sdk` and `@wraith-protocol/sdk-agent`, is thrown when an agent endpoint returns invalid JSON, a malformed status object, or invalid payment records in `scanPayments()`.
+- **Response Size Limits for the Stellar Horizon and RPC Clients** (issue #300): `createHorizonClient()` and `createRpcClient()` no longer buffer a response body of any size before parsing it.
+  - A successful body is read as a stream and abandoned once it passes `maxResponseBytes` (default 1 MiB, set on the client or per call). A `Content-Length` above the limit is rejected before the body is read, and a missing or understated one is caught while streaming, before anything is decoded. A runtime without a body stream (React Native) has already buffered the body, so there the limit is applied to the buffered text.
+  - An oversized body rejects with `HorizonResponseError` from the Horizon client and `RPCResponseError` from the RPC client. Neither is retried or failed over, so the same body is not downloaded again on every attempt.
+  - `RPCRequestError` keeps at most 4096 characters of a non-2xx body (`context.responseText`, also part of the message), taken from its first 4096 bytes, instead of the whole parsed body. A body cut off there has its control characters replaced by spaces. The unread body of a response that is about to be retried is cancelled.
+  - Responses within the limit resolve as before, and the request timeout still covers the body read. With `maxRetries: 0`, the Horizon client now also applies it to the body of a retryable status, which it used to read with no timeout.
 
 ### Changed
 
