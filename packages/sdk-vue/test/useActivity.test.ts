@@ -152,6 +152,7 @@ describe('useActivity', () => {
     ]);
     expect(composable.events.value.length).toBe(2);
     expect(composable.totalMatched.value).toBe(2);
+    expect(composable.events.value[0].id).not.toBe(composable.events.value[1].id);
   });
 
   it('clear resets state', async () => {

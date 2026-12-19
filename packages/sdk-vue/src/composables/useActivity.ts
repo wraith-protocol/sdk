@@ -43,6 +43,7 @@ export function useActivity() {
   const error = ref<string | null>(null);
   const events = ref<ActivityEvent[]>([]);
   const totalMatched = ref(0);
+  let nextEventId = 0;
 
   async function scanAnnouncements(
     announcementsInput: ScanActivityInput[],
@@ -86,7 +87,7 @@ export function useActivity() {
 
         for (const match of matched) {
           newEvents.push({
-            id: `${input.chain}-${newEvents.length}-${Date.now()}`,
+            id: `${input.chain}-${nextEventId++}-${Date.now()}`,
             chain: input.chain,
             type: 'incoming',
             stealthAddress: match.stealthAddress,
