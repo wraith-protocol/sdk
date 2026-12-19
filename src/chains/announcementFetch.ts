@@ -9,6 +9,7 @@ import {
   RPCTimeoutError,
   type RPCTimeoutPhase,
 } from '../errors';
+import { MAX_ERROR_BODY_BYTES, readCapped } from './rpcValidation';
 
 /**
  * Per-attempt timeouts for announcement fetches.
@@ -292,6 +293,11 @@ class AttemptDeadline {
     }
   }
 
+  /** Attempt abort signal, cancelled on timeout or caller abort. */
+  get signal(): AbortSignal | undefined {
+    return this.controller?.signal;
+  }
+
   /** Calls `fetchImpl` with this attempt's abort signal and resolves once the headers arrive. */
   async send(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
     const signal = this.controller?.signal;
@@ -398,17 +404,23 @@ async function sleep(ms: number, signal: AbortSignal | undefined, url: string): 
   });
 }
 
-/** Reads an error response's body for the typed error, never failing the error path itself. */
+/** Reads a bounded snippet of an error response's body, never failing the error path itself. */
 async function readBody(deadline: AttemptDeadline, response: Response): Promise<string> {
-  if (typeof response.text !== 'function') return '';
+  if (typeof response.body?.getReader !== 'function' && typeof response.text !== 'function') {
+    return '';
+  }
   try {
-    const text = await deadline.watch(response.text());
+    const { text, truncated } = await deadline.watch(
+      readCapped(response, MAX_ERROR_BODY_BYTES, deadline.signal),
+    );
+    if (truncated) return text;
     try {
       return JSON.stringify(JSON.parse(text));
     } catch {
       return text;
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof RPCAbortedError) throw err;
     return '';
   }
 }
@@ -433,7 +445,7 @@ export interface BoundedJsonRequest {
    * Optional body reader used instead of `Response.json()`, for callers that need a bounded or
    * otherwise validated body read. It runs inside the attempt deadline.
    */
-  readJson?: (response: Response) => Promise<unknown>;
+  readJson?: (response: Response, signal?: AbortSignal) => Promise<unknown>;
 }
 
 /**
@@ -478,7 +490,9 @@ export async function requestBoundedJson(request: BoundedJsonRequest): Promise<u
       }
 
       try {
-        return await deadline.watch(readJson ? readJson(response) : response.json());
+        return await deadline.watch(
+          readJson ? readJson(response, deadline.signal) : response.json(),
+        );
       } catch (err) {
         if (err instanceof SyntaxError) {
           throw new AnnouncementResponseError({
