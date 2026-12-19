@@ -1,12 +1,14 @@
 import { RPCRequestError, RPCResponseError } from '../errors';
 
-/**
- * Largest JSON body accepted from one chain data source, in bytes.
+/** Largest JSON body accepted from one chain data source, in bytes.
  *
  * EVM subgraph pages, Solana transactions and CKB indexer pages are all far
  * below this; anything larger is rejected before it is parsed or decoded.
  */
 export const MAX_RPC_RESPONSE_BYTES = 1024 * 1024;
+
+/** Largest error response body retained on `RPCRequestError.responseText`, in bytes. */
+export const MAX_ERROR_BODY_BYTES = 4096;
 
 /** Largest number of records accepted from a single page or response. */
 export const MAX_RPC_RECORDS = 1000;
@@ -245,30 +247,58 @@ export function requireInteger(
 export async function readCapped(
   response: Response,
   limit: number,
+  signal?: AbortSignal,
 ): Promise<{ text: string; truncated: boolean }> {
+  const abortError = (): unknown =>
+    signal?.reason ?? new DOMException('This operation was aborted', 'AbortError');
   const reader = response.body?.getReader();
   if (!reader) {
+    if (signal?.aborted) throw abortError();
     // Some fetch polyfills do not expose a body stream; the body is already
     // buffered, so only the limit itself can still be enforced.
     const text = await response.text();
+    if (signal?.aborted) throw abortError();
     const truncated = new TextEncoder().encode(text).byteLength > limit;
     return { text: truncated ? text.slice(0, limit) : text, truncated };
   }
 
+  let finished = false;
+  const onAbort = (): void => {
+    void reader.cancel(signal?.reason).catch(() => undefined);
+  };
+  if (signal?.aborted) {
+    await reader.cancel(signal.reason).catch(() => undefined);
+    throw abortError();
+  }
+  signal?.addEventListener('abort', onAbort, { once: true });
+
   const chunks: Uint8Array[] = [];
   let size = 0;
   let truncated = false;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (size + value.byteLength > limit) {
-      chunks.push(value.subarray(0, limit - size));
-      truncated = true;
-      await reader.cancel().catch(() => undefined);
-      break;
+  try {
+    for (;;) {
+      if (signal?.aborted) throw abortError();
+      const { done, value } = await reader.read();
+      if (signal?.aborted) throw abortError();
+      if (done) {
+        finished = true;
+        break;
+      }
+      if (size + value.byteLength > limit) {
+        chunks.push(value.subarray(0, limit - size));
+        truncated = true;
+        finished = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      chunks.push(value);
+      size += value.byteLength;
     }
-    chunks.push(value);
-    size += value.byteLength;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    if (!finished) {
+      await reader.cancel().catch(() => undefined);
+    }
   }
 
   const bytes = new Uint8Array(chunks.reduce((n, chunk) => n + chunk.byteLength, 0));
@@ -288,19 +318,23 @@ export async function readCapped(
  * @param context - Chain and operation for validation errors.
  * @param url - Endpoint used in an {@link RPCRequestError} for a non-2xx status.
  * @param maxBytes - Body size limit; defaults to {@link MAX_RPC_RESPONSE_BYTES}.
+ * @param signal - Optional abort signal used to cancel streaming body reads.
  */
 export async function readBoundedJson(
   response: Response,
   context: RPCResponseContext,
   url: string,
   maxBytes = MAX_RPC_RESPONSE_BYTES,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
     throw new RPCRequestError(url, response.status);
   }
 
-  const declaredLength = Number(response.headers.get('content-length'));
+  const contentLength =
+    typeof response.headers?.get === 'function' ? response.headers.get('content-length') : null;
+  const declaredLength = contentLength === null ? NaN : Number(contentLength);
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     await response.body?.cancel().catch(() => undefined);
     throw invalidResponse(
@@ -310,7 +344,7 @@ export async function readBoundedJson(
     );
   }
 
-  const read = await readCapped(response, maxBytes);
+  const read = await readCapped(response, maxBytes, signal);
   if (read.truncated) {
     throw invalidResponse(context, 'body', `response is longer than the ${maxBytes} byte limit`);
   }
