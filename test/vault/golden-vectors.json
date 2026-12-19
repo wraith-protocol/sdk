@@ -1,0 +1,110 @@
+{
+  "expectedPayload": {
+    "spendingKey": "0x1234",
+    "viewingKeyBase64": "AQIDBA==",
+    "spendingScalar": "42",
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "nested": {
+      "label": "primary"
+    }
+  },
+  "legacyV1": {
+    "passphrase": "correct horse battery staple",
+    "meta": {
+      "key": "vault",
+      "salt": "AAECAwQFBgcICQoLDA0ODw==",
+      "iterations": 1000,
+      "checkIv": "EBESExQVFhcYGRob",
+      "checkCiphertext": "Z8XeSEX8idYfDE2c9SIDOnELGbcOUJNhkYhx"
+    },
+    "entries": [
+      {
+        "key": "alice",
+        "iv": "ICEiIyQlJicoKSor",
+        "ciphertext": "azR8kpP6/WikVq7HKsxmIlOsQyPHv8nDKYsHC653jyDhh21sfyVa+3IS/bbVrv+xk/f30tlcENTBcEof2khqj4dtzreoqaQK5uuIaXvzoF29DRNI/nZ9mV6QLC3axdGhNwi7mw70jO+/UscEBICawHBdEf0dLEfTaExMuFHAvjkaNzUWySTj5zEJJ7i/fjGQZAZBhsXTIRJovvDTVg8kV0TJqYTD2TIe8kcb6tAVtBVFNCAXtfhn56nYO9C7SIgNXkIBXAy7XosOgSCSTFTUOvu+w1VDwsqqP4lyOfmoP7b2J3WxRUcBRULAr1/AwsprjbqqaWn6niaa1Tpw"
+      }
+    ]
+  },
+  "envelopeV2Sha256": {
+    "passphrase": "correct horse battery staple",
+    "metaAad": "[\"wraith-vault:v2:meta\",2,\"PBKDF2\",\"SHA-256\",1000,\"base64\",\"AAECAwQFBgcICQoLDA0ODw==\",256,\"AES-GCM\",12,128,\"json-v1\"]",
+    "entryAads": {
+      "alice": "[\"wraith-vault:v2:entry\",\"alice\",2,\"PBKDF2\",\"SHA-256\",1000,\"base64\",\"AAECAwQFBgcICQoLDA0ODw==\",256,\"AES-GCM\",12,128,\"json-v1\"]"
+    },
+    "meta": {
+      "key": "vault",
+      "version": 2,
+      "kdf": {
+        "algorithm": "PBKDF2",
+        "hash": "SHA-256",
+        "iterations": 1000,
+        "salt": "AAECAwQFBgcICQoLDA0ODw==",
+        "saltEncoding": "base64",
+        "keyLengthBits": 256
+      },
+      "cipher": {
+        "algorithm": "AES-GCM",
+        "ivLengthBytes": 12,
+        "tagLengthBits": 128
+      },
+      "serialization": "json-v1",
+      "checkIv": "EBESExQVFhcYGRob",
+      "checkCiphertext": "Z8XeSEX8idYfDE3KuQXIxjbSSNObP70p/Xsd"
+    },
+    "entries": [
+      {
+        "key": "alice",
+        "version": 2,
+        "cipher": {
+          "algorithm": "AES-GCM",
+          "ivLengthBytes": 12,
+          "tagLengthBits": 128
+        },
+        "serialization": "json-v1",
+        "iv": "ICEiIyQlJicoKSor",
+        "ciphertext": "azR8kpP6/WikVq7HKsxmIlOsQyPHv8nDKYsHC653jyDhh21sfyVa+3IS/bbVrv+xk/f30tlcENTBcEof2khqj4dtzreoqaQK5uuIaXvzoF29DRNI/nZ9mV6QLC3axdGhNwi7mw70jO+/UscEBICawHBdEf0dLEfTaExMuFHAvjkaNzUWySTj5zEJJ7i/fjGQZAZBhsXTIRJovvDTVg8kV0TJqYTD2TIe8kcb6tAVtBVFNCAXtfhn56nYO9C7SIgNXkIBXAy7XosOgSCSTFTUOvu+w1VDwsqqP4lyOfmoP7b2J3WxRUcBRULAr18CawZKYN1yhh41CEBUFouU"
+      }
+    ]
+  },
+  "envelopeV2Sha512": {
+    "passphrase": "correct horse battery staple",
+    "metaAad": "[\"wraith-vault:v2:meta\",2,\"PBKDF2\",\"SHA-512\",1500,\"base64\",\"8OHSw7Sllod4aVpLPC0eDw==\",256,\"AES-GCM\",12,128,\"json-v1\"]",
+    "entryAads": {
+      "alice": "[\"wraith-vault:v2:entry\",\"alice\",2,\"PBKDF2\",\"SHA-512\",1500,\"base64\",\"8OHSw7Sllod4aVpLPC0eDw==\",256,\"AES-GCM\",12,128,\"json-v1\"]"
+    },
+    "meta": {
+      "key": "vault",
+      "version": 2,
+      "kdf": {
+        "algorithm": "PBKDF2",
+        "hash": "SHA-512",
+        "iterations": 1500,
+        "salt": "8OHSw7Sllod4aVpLPC0eDw==",
+        "saltEncoding": "base64",
+        "keyLengthBits": 256
+      },
+      "cipher": {
+        "algorithm": "AES-GCM",
+        "ivLengthBytes": 12,
+        "tagLengthBits": 128
+      },
+      "serialization": "json-v1",
+      "checkIv": "MDEyMzQ1Njc4OTo7",
+      "checkCiphertext": "tXlGyGQUrmq03HaxOueOK7oOpBe7nXkQ0QXv"
+    },
+    "entries": [
+      {
+        "key": "alice",
+        "version": 2,
+        "cipher": {
+          "algorithm": "AES-GCM",
+          "ivLengthBytes": 12,
+          "tagLengthBits": 128
+        },
+        "serialization": "json-v1",
+        "iv": "QEFCQ0RFRkdISUpL",
+        "ciphertext": "w1a79fyOMh1DHypK9NjK5yyy0hpOljHF+ZEJZ39qve9QBVROfSGPlRF1BnvY2jYb7qH/R0toHmavlM1WnNJPy0j6UUmpTlGJvKBDrqOsi5u9bM6mVq4Yk4uGjqTgyORlZGmkhilSThtijaaIYZE9CrG4dM7WZWTZ4Q7Q3L+3mEtYe2nyUWmsdiO5DOcbEluTy625HvWC499TO1IC1iGvKCeh8bLJRzTgtrrT89ld54nKZd0+/QX2vX78bulE82IacdgqczPKlJI5PT3vw44yBB2w2CLnwyElgdjVOY1d6QBcM3Y9itCY3rlYj/j1yDMff9mbVC+bXMIbKGr7"
+      }
+    ]
+  }
+}
