@@ -96,6 +96,25 @@ Run multi-chain transaction-builder golden vector conformance tests:
 pnpm test test/conformance/transaction-builders.test.ts
 ```
 
+## Framework Companion Behavioral Conformance Suite
+
+The framework behavioral conformance suite verifies that every companion package (`@wraith-protocol/sdk-react`, `@wraith-protocol/sdk-vue`, `@wraith-protocol/sdk-svelte`, `@wraith-protocol/sdk-solid`, and `@wraith-protocol/sdk-agent`) satisfies the same behavioral contract against packed `.tgz` artifacts:
+
+- **Contract & export-removal suite** (`framework-companions.test.ts`, run via `pnpm test`): verifies `companion-contract.mjs` tracks every runtime `@wraith-protocol/*` import in `packages/sdk-*/src/`, checks every required core export exists, and proves removing or renaming any required core export fails every affected companion.
+- **Packed-artifact behavioral matrix** (`framework-conformance.mjs` + `framework-behavior-probe.mjs`, run via `pnpm test:conformance:frameworks`): packs `@wraith-protocol/sdk` and all five companions into `.tgz` tarballs, installs each into clean fixtures across both `workspace` and `lowest-peer` (`semver.minVersion`) peer matrices, and verifies:
+  1. `clean-import`
+  2. `scanner-creation`
+  3. `cancellation`
+  4. `activity-identity`
+  5. `chain-discrimination`
+  6. `error-propagation`
+
+```bash
+pnpm test:conformance:frameworks
+pnpm test:conformance:frameworks --mode=workspace
+pnpm test:conformance:frameworks --mode=lowest-peer
+```
+
 ## Test Configuration
 
 The Stellar conformance suite uses the following test counts to balance coverage with execution time:

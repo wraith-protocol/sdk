@@ -43,6 +43,14 @@ jobs:
       - name: Verify only intended files would be published
         run: pnpm pack:check
 
+      # Verify every companion package (`sdk-agent`, `sdk-react`, `sdk-vue`,
+      # `sdk-svelte`, `sdk-solid`) passes the shared behavioral conformance
+      # suite against packed tarballs (workspace and lowest supported peers) so
+      # a removed or renamed core export fails every affected package before
+      # publish.
+      - name: Run framework behavioral conformance matrix
+        run: pnpm test:conformance:frameworks
+
       - name: Check if version is already published
         id: check
         run: |
