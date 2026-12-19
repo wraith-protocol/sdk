@@ -1,8 +1,28 @@
 {
   "version": 1,
-  "updated": "2026-12-18",
+  "updated": "2026-12-19",
   "notes": "Critical advisories that are known and intentionally not blocking this release. Every entry has a remediation path and is tracked for a follow-up. Any critical advisory NOT listed here fails `pnpm audit:ci`. Example-only findings are separated from the published SDK report: examples are private, unpublished workspaces.",
   "entries": [
+    {
+      "id": "GHSA-ghv9-86vm-4v8m",
+      "module": "cross-spawn",
+      "installed": "6.0.6 / 7.0.6",
+      "patched": ">=6.0.7 / >=7.1.0",
+      "finding_path": "examples__react-native-stellar>expo>@expo/cli>internal-ip>default-gateway>execa>cross-spawn",
+      "scope": "example and Expo CLI tooling (private, unpublished)",
+      "reason": "Patched cross-spawn versions are pulled by transitive Expo CLI and execa dependencies. These example-only dependency paths are not included in the published SDK package.",
+      "remediation": "Upgrade Expo and React Native tooling in examples/react-native-stellar so cross-spawn reaches 6.0.7 for the v6 branch and 7.1.0 for the v7 branch."
+    },
+    {
+      "id": "GHSA-p4f5-76q4-ffq7",
+      "module": "vite",
+      "installed": "5.4.21 / 7.3.2",
+      "patched": ">=6.4.6 / >=7.3.8",
+      "finding_path": "examples__react-stellar-app>vite, examples__stellar-chrome-extension>vite",
+      "scope": "example and Vite plugin tooling (private, unpublished)",
+      "reason": "The vulnerable Vite versions are used by private example workspaces and Solid/Vite tooling, not by the published SDK runtime.",
+      "remediation": "Upgrade the affected Vite-based examples and vite-plugin-solid tooling until all installed Vite branches reach their patched releases."
+    },
     {
       "id": "GHSA-5gmw-xhrv-c9v3",
       "module": "tinypool",
@@ -52,26 +72,6 @@
       "scope": "example (private, unpublished)",
       "reason": "Deep transitive dependency of expo in the react-native-stellar example. The example is `private: true` and is not part of the published SDK report.",
       "remediation": "Upgrade expo in examples/react-native-stellar so tar reaches >=7.5.19."
-    },
-    {
-      "id": "GHSA-ghv9-86vm-4v8m",
-      "module": "cross-spawn",
-      "installed": "6.0.6, 7.0.6",
-      "patched": ">=6.0.7 || >=7.1.0",
-      "finding_path": "examples__react-native-stellar>expo>@expo/cli>internal-ip>default-gateway>execa>cross-spawn, examples__react-native-stellar>expo>@expo/cli>@expo/spawn-async>cross-spawn",
-      "scope": "example (private, unpublished)",
-      "reason": "Deep transitive dependency of expo in the react-native-stellar example. The example is `private: true` and is not part of the published SDK report.",
-      "remediation": "Upgrade expo in examples/react-native-stellar so cross-spawn reaches >=6.0.7 / >=7.1.0."
-    },
-    {
-      "id": "GHSA-p4f5-76q4-ffq7",
-      "module": "vite",
-      "installed": "5.4.21, 7.3.2",
-      "patched": ">=6.4.6 || >=7.3.8",
-      "finding_path": "examples__react-stellar-app>vite, examples__stellar-chrome-extension>vite, packages__sdk-solid>vite-plugin-solid>vite",
-      "scope": "example & dev tooling (not published runtime)",
-      "reason": "Dev-server-only advisory in private example workspaces and devDependencies of packages/sdk-solid; vite is never shipped in published SDK runtime bundles.",
-      "remediation": "Upgrade vite to >=6.4.6 in examples/react-stellar-app and examples/stellar-chrome-extension, and to >=7.3.8 in packages/sdk-solid, then re-run `pnpm audit:ci`."
     }
   ]
 }

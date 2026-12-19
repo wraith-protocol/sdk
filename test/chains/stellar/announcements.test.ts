@@ -60,7 +60,12 @@ function rpcEnvelope(body: unknown, id: number | null = null): unknown {
 }
 
 function jsonResponse(body: unknown) {
-  return Promise.resolve({ json: () => Promise.resolve(body) } as Response);
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+  );
 }
 
 function mockFetch(handler: (url: string, body?: any) => unknown) {
@@ -132,7 +137,10 @@ function mockFetchSequence(responses: unknown[]) {
   let call = 0;
   return vi.fn(async () => {
     const body = responses[call++] ?? responses[responses.length - 1];
-    return { json: async () => rpcEnvelope(body) } as Response;
+    return new Response(JSON.stringify(rpcEnvelope(body)), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
   });
 }
 
@@ -269,7 +277,13 @@ describe('fetchAnnouncementsStream', () => {
 
   test('rejects a malformed JSON-RPC envelope with endpoint context', async () => {
     const endpoint = 'https://malformed-rpc.example.test/';
-    fetchSpy = vi.fn(async () => ({ json: async () => ({ result: { events: [] } }) }) as Response);
+    fetchSpy = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ result: { events: [] } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
     vi.stubGlobal('fetch', fetchSpy);
 
     await expect(
@@ -598,14 +612,20 @@ describe('AbortSignal cancellation', () => {
     const blockingFetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       if (body.method === 'getEvents' && body.id === 0) {
-        return Promise.resolve({
-          json: async () => rpcEnvelope(makeProbeSuccess(), 0),
-        } as Response);
+        return Promise.resolve(
+          new Response(JSON.stringify(rpcEnvelope(makeProbeSuccess(), 0)), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
       }
       if (body.method === 'getLatestLedger') {
-        return Promise.resolve({
-          json: async () => rpcEnvelope({ result: { sequence: 100 } }, 1),
-        } as Response);
+        return Promise.resolve(
+          new Response(JSON.stringify(rpcEnvelope({ result: { sequence: 100 } }, 1)), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
       }
       // Simulate a page request that stays in flight until it is aborted.
       const signal = init?.signal;
@@ -629,7 +649,8 @@ describe('AbortSignal cancellation', () => {
       ([, init]) => JSON.parse(String(init?.body)).id === 2,
     );
     expect(pageCall).toBeDefined();
-    expect(pageCall?.[1]?.signal).toBe(controller.signal);
+    expect(pageCall?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(pageCall?.[1]?.signal?.aborted).toBe(true);
   });
 
   test('mergeOrdered closes every chunk iterator when the signal aborts', async () => {
