@@ -82,6 +82,8 @@
     "api:check": "api-extractor run --config api-extractor.json && api-extractor run --config api-extractor-evm.json && api-extractor run --config api-extractor-stellar.json && api-extractor run --config api-extractor-solana.json && api-extractor run --config api-extractor-ckb.json && api-extractor run --config api-extractor-vault.json && api-extractor run --config api-extractor-worker.json",
     "deployments:generate": "node scripts/release/generate-deployments.mjs",
     "deployments:check": "node scripts/release/generate-deployments.mjs --check",
+    "deployments:check:strict": "node scripts/release/generate-deployments.mjs --check --strict-provenance",
+    "deployments:verify-upstream": "node scripts/release/generate-deployments.mjs --check --verify-upstream",
     "pack:check": "node scripts/release/verify-pack.mjs",
     "audit": "pnpm audit",
     "audit:ci": "node scripts/security-audit.mjs"

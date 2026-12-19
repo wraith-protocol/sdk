@@ -822,6 +822,8 @@ export interface StellarChainDeployment {
         chain: 'stellar';
         network: string;
         networkId: string;
+        provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+        legacyOverrides?: readonly string[];
     };
     network: string;
     networkPassphrase: string;

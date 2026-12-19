@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/wraith-protocol/contracts/deployments/schema/v1.json",
+  "$schema": "./schema/v1.json",
   "schemaVersion": 1,
   "deployments": [
     {
@@ -56,55 +56,20 @@
             "deployer": "0x2e3af2ef5bc195fdefa6bc2b0ed0465d129616df",
             "timestamp": "2026-04-10T03:34:55Z"
           }
-        },
+        }
+      ],
+      "undeployed": [
         {
           "name": "WraithSender",
-          "id": "0x226C5eb4e139D9fa01cc09eA318638b090b12095",
-          "version": null,
-          "sourceCommit": null,
-          "provenance": {
-            "status": "unverifiable",
-            "reason": "Historical SDK deployment record carried forward until backfilled into wraith-protocol/contracts deployments/manifest.json."
-          }
+          "reason": "Not deployed on horizen-testnet yet; the README lists its address as TBD."
         },
         {
           "name": "WraithNames",
-          "id": "0x3d46f709a99A3910f52bD292211Eb5D557F882D6",
-          "version": null,
-          "sourceCommit": null,
-          "provenance": {
-            "status": "unverifiable",
-            "reason": "Historical SDK deployment record carried forward until backfilled into wraith-protocol/contracts deployments/manifest.json."
-          }
-        }
-      ]
-    },
-    {
-      "chain": "stellar",
-      "network": "stellar-testnet",
-      "networkId": "Test SDF Network ; September 2015",
-      "rpcUrl": "https://soroban-testnet.stellar.org",
-      "recordedBy": "chain-query",
-      "contracts": [
-        {
-          "name": "stealth-announcer",
-          "id": "CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL",
-          "version": null,
-          "sourceCommit": null,
-          "provenance": {
-            "status": "unverifiable",
-            "reason": "Historical SDK deployment record carried forward until backfilled into wraith-protocol/contracts deployments/manifest.json."
-          }
+          "reason": "Not deployed on horizen-testnet yet; the README lists its address as TBD."
         },
         {
-          "name": "wraith-names",
-          "id": "CDEMB3MAE62ZOCCKZPTYSXR5CS5WVENPOU5MDVK4PNKTZXFVDC74AFBV",
-          "version": null,
-          "sourceCommit": null,
-          "provenance": {
-            "status": "unverifiable",
-            "reason": "Historical SDK deployment record carried forward until backfilled into wraith-protocol/contracts deployments/manifest.json."
-          }
+          "name": "WraithWithdrawer",
+          "reason": "Not deployed on horizen-testnet yet; the README lists its address as TBD."
         }
       ]
     },

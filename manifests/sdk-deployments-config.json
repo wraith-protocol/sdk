@@ -2,9 +2,11 @@
   "schemaVersion": 1,
   "source": {
     "repository": "wraith-protocol/contracts",
-    "commit": "83845d52e7a33d38025c24aa51a0aea0aab14466",
+    "commit": "fb9323d04dabd86226fce1449f38e16a7186d77c",
     "manifestPath": "deployments/manifest.json",
-    "schemaVersion": 1
+    "schemaVersion": 1,
+    "sha256": "38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12",
+    "gitBlobSha1": "471cc3b55708270c8e7a9418351877e39d3f86f0"
   },
   "targets": {
     "evm": [

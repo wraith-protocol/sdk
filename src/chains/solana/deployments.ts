@@ -1,6 +1,6 @@
 // AUTO-GENERATED FILE — DO NOT EDIT BY HAND.
-// Source: manifests/contracts-manifest.json
-// Revision: wraith-protocol/contracts@83845d52e7a33d38025c24aa51a0aea0aab14466
+// Source: manifests/contracts-manifest.json (sha256: 38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12)
+// Revision: wraith-protocol/contracts@fb9323d04dabd86226fce1449f38e16a7186d77c
 // Regenerate with: pnpm deployments:generate
 import { UnsupportedAssetError } from '../../errors';
 
@@ -13,7 +13,7 @@ export interface SolanaChainDeployment {
     sender: string;
     names: string;
   };
-  /** Canonical manifest record and revision this deployment was generated from. */
+  /** Canonical manifest record, revision, and provenance this deployment was generated from. */
   manifest: {
     repository: string;
     revision: string;
@@ -21,6 +21,8 @@ export interface SolanaChainDeployment {
     chain: 'solana';
     network: string;
     networkId: string;
+    provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+    legacyOverrides?: readonly string[];
   };
 }
 
@@ -36,11 +38,12 @@ export const DEPLOYMENTS: Record<string, SolanaChainDeployment> = {
     },
     manifest: {
       repository: 'wraith-protocol/contracts',
-      revision: '83845d52e7a33d38025c24aa51a0aea0aab14466',
+      revision: 'fb9323d04dabd86226fce1449f38e16a7186d77c',
       schemaVersion: 1,
       chain: 'solana',
       network: 'solana-devnet',
       networkId: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
+      provenance: 'canonical',
     },
   },
 };

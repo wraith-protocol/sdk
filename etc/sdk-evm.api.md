@@ -353,6 +353,8 @@ export interface EVMChainDeployment {
         chain: 'evm';
         network: string;
         networkId: string;
+        provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+        legacyOverrides?: readonly string[];
     };
     // (undocumented)
     name: string;

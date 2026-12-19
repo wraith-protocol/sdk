@@ -399,6 +399,8 @@ export interface SolanaChainDeployment {
         chain: 'solana';
         network: string;
         networkId: string;
+        provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+        legacyOverrides?: readonly string[];
     };
     // (undocumented)
     rpcUrl: string;

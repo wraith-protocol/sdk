@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const MANIFEST_REL_PATH = 'manifests/contracts-manifest.json';
 export const CONFIG_REL_PATH = 'manifests/sdk-deployments-config.json';
+export const LEGACY_OVERRIDES_REL_PATH = 'manifests/legacy-overrides.json';
 
 export const CHAIN_OUTPUT_PATHS = {
   evm: 'src/chains/evm/deployments.ts',
@@ -14,6 +16,8 @@ export const CHAIN_OUTPUT_PATHS = {
 const VALID_CHAINS = new Set(['evm', 'stellar', 'solana', 'ckb']);
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const COMMIT_RE = /^[0-9a-f]{40}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const SHA1_RE = /^[0-9a-f]{40}$/;
 const HTTPS_URL_RE = /^https:\/\/\S+$/;
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const EVM_CHAIN_ID_RE = /^[1-9][0-9]*$/;
@@ -27,6 +31,28 @@ function isRecord(value) {
 
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0;
+}
+
+function normalizeLf(text) {
+  return text.replace(/\r\n/g, '\n');
+}
+
+/**
+ * Computes the SHA-256 and Git blob SHA-1 digests of LF-normalized UTF-8 content.
+ */
+export function computeSnapshotDigests(rawText) {
+  const buf = Buffer.from(normalizeLf(rawText), 'utf8');
+  const sha256 = createHash('sha256').update(buf).digest('hex');
+  const gitHeader = Buffer.from(`blob ${buf.length}\0`, 'utf8');
+  const gitBlobSha1 = createHash('sha1').update(gitHeader).update(buf).digest('hex');
+  return { sha256, gitBlobSha1, bytes: buf.length };
+}
+
+/**
+ * Returns the canonical raw GitHub URL for the pinned upstream contracts manifest.
+ */
+export function upstreamManifestUrl(source) {
+  return `https://raw.githubusercontent.com/${source.repository}/${source.commit}/${source.manifestPath}`;
 }
 
 function validateNetworkId(chain, networkId, label, errors) {
@@ -77,8 +103,7 @@ function validateUrl(value, field, label, errors) {
   return true;
 }
 
-function requireContract(contractsByName, name, pattern, patternDesc, label, errors) {
-  const contract = contractsByName.get(name);
+function validateContractId(contract, name, pattern, patternDesc, label, errors) {
   if (!contract) {
     errors.push(`${label}: missing required contract "${name}"`);
     return null;
@@ -114,31 +139,120 @@ function requireCkbCellDep(contract, name, label, errors) {
 }
 
 /**
- * Loads the pinned contracts manifest and SDK deployment target config from `repoRoot`.
+ * Loads the unmodified vendored canonical manifest, SDK deployment target config,
+ * and optional explicit legacy overrides from `repoRoot`.
  */
 export function loadManifestSnapshot(repoRoot) {
   const manifestPath = join(repoRoot, MANIFEST_REL_PATH);
   const configPath = join(repoRoot, CONFIG_REL_PATH);
+  const legacyPath = join(repoRoot, LEGACY_OVERRIDES_REL_PATH);
   if (!existsSync(manifestPath)) {
     throw new Error(`Missing pinned contracts manifest at ${MANIFEST_REL_PATH}`);
   }
   if (!existsSync(configPath)) {
     throw new Error(`Missing SDK deployment config at ${CONFIG_REL_PATH}`);
   }
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const manifestRaw = readFileSync(manifestPath, 'utf8');
+  const manifest = JSON.parse(manifestRaw);
   const config = JSON.parse(readFileSync(configPath, 'utf8'));
-  return { manifest, config };
+  const legacyOverrides = existsSync(legacyPath)
+    ? JSON.parse(readFileSync(legacyPath, 'utf8'))
+    : { schemaVersion: 1, networks: [], contracts: [] };
+  return { manifest, manifestRaw, config, legacyOverrides };
 }
 
 /**
- * Validates the canonical contracts manifest against the SDK deployment target config,
- * rejecting missing/mismatched network IDs, malformed contract IDs, or missing revision metadata.
+ * Verifies the vendored `manifests/contracts-manifest.json` directly against
+ * the pinned upstream revision (`raw.githubusercontent.com/<repo>/<commit>/<path>`).
  */
-export function validateManifestSnapshot(manifest, config) {
+export async function verifyUpstreamSnapshot({ repoRoot, fetchImpl = fetch }) {
+  const { manifestRaw, config } = loadManifestSnapshot(repoRoot);
+  const source = config?.source;
+  if (!isRecord(source) || !COMMIT_RE.test(String(source.commit))) {
+    return {
+      ok: false,
+      errors: ['config.source.commit must be a valid 40-character lowercase hex SHA'],
+    };
+  }
+
+  const url = upstreamManifestUrl(source);
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      headers: { 'user-agent': 'wraith-sdk-deployments-check' },
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      errors: [
+        `failed to fetch upstream manifest ${url}: ${error instanceof Error ? error.message : String(error)}`,
+      ],
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      errors: [`upstream manifest ${url} returned HTTP ${response.status}`],
+    };
+  }
+
+  const upstreamRaw = await response.text();
+  const localDigests = computeSnapshotDigests(manifestRaw);
+  const upstreamDigests = computeSnapshotDigests(upstreamRaw);
   const errors = [];
 
+  if (localDigests.sha256 !== upstreamDigests.sha256) {
+    errors.push(
+      `vendored ${MANIFEST_REL_PATH} SHA-256 (${localDigests.sha256}) does not match upstream ${url} (${upstreamDigests.sha256})`,
+    );
+  }
+  if (localDigests.gitBlobSha1 !== upstreamDigests.gitBlobSha1) {
+    errors.push(
+      `vendored ${MANIFEST_REL_PATH} Git blob SHA-1 (${localDigests.gitBlobSha1}) does not match upstream ${url} (${upstreamDigests.gitBlobSha1})`,
+    );
+  }
+  if (source.sha256 && source.sha256 !== upstreamDigests.sha256) {
+    errors.push(
+      `config.source.sha256 (${source.sha256}) does not match upstream ${url} (${upstreamDigests.sha256})`,
+    );
+  }
+  if (source.gitBlobSha1 && source.gitBlobSha1 !== upstreamDigests.gitBlobSha1) {
+    errors.push(
+      `config.source.gitBlobSha1 (${source.gitBlobSha1}) does not match upstream ${url} (${upstreamDigests.gitBlobSha1})`,
+    );
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    url,
+    localDigests,
+    upstreamDigests,
+  };
+}
+
+/**
+ * Validates the unmodified canonical contracts manifest against the SDK target config
+ * and explicit legacy overrides.
+ *
+ * - Always verifies pinned `sha256` and `gitBlobSha1` when `manifestRaw` is provided.
+ * - Rejects legacy overrides that shadow a record already present in the canonical manifest.
+ * - When `strictProvenance` is true, fails whenever any shipped network or contract relies
+ *   on a legacy override instead of canonical upstream provenance.
+ */
+export function validateManifestSnapshot(
+  manifest,
+  config,
+  legacyOverrides = { schemaVersion: 1, networks: [], contracts: [] },
+  options = {},
+) {
+  const { manifestRaw = null, strictProvenance = false } = options;
+  const errors = [];
+  const legacyUsages = [];
+
   if (!isRecord(manifest)) {
-    return { errors: ['manifest root must be a JSON object'], resolved: null };
+    return { errors: ['manifest root must be a JSON object'], resolved: null, legacyUsages };
   }
   if (manifest.schemaVersion !== 1) {
     errors.push(
@@ -153,6 +267,7 @@ export function validateManifestSnapshot(manifest, config) {
     return {
       errors: [...errors, 'SDK deployment config root must be a JSON object'],
       resolved: null,
+      legacyUsages,
     };
   }
   if (config.schemaVersion !== 1) {
@@ -181,8 +296,32 @@ export function validateManifestSnapshot(manifest, config) {
         `config.source.schemaVersion (${String(source.schemaVersion)}) does not match manifest.schemaVersion (${String(manifest.schemaVersion)})`,
       );
     }
+    if (typeof source.sha256 !== 'string' || !SHA256_RE.test(source.sha256)) {
+      errors.push(
+        `config.source.sha256 "${String(source.sha256)}" must be a 64-character lowercase hex SHA-256 digest`,
+      );
+    }
+    if (typeof source.gitBlobSha1 !== 'string' || !SHA1_RE.test(source.gitBlobSha1)) {
+      errors.push(
+        `config.source.gitBlobSha1 "${String(source.gitBlobSha1)}" must be a 40-character lowercase hex Git blob SHA-1`,
+      );
+    }
+    if (manifestRaw !== null && SHA256_RE.test(String(source.sha256))) {
+      const actual = computeSnapshotDigests(manifestRaw);
+      if (actual.sha256 !== source.sha256) {
+        errors.push(
+          `${MANIFEST_REL_PATH} SHA-256 mismatch: file has ${actual.sha256}, config.source.sha256 pins ${source.sha256} (do not hand-edit the vendored canonical manifest)`,
+        );
+      }
+      if (SHA1_RE.test(String(source.gitBlobSha1)) && actual.gitBlobSha1 !== source.gitBlobSha1) {
+        errors.push(
+          `${MANIFEST_REL_PATH} Git blob SHA-1 mismatch: file has ${actual.gitBlobSha1}, config.source.gitBlobSha1 pins ${source.gitBlobSha1}`,
+        );
+      }
+    }
   }
 
+  // Index canonical manifest deployments
   const manifestIndex = new Map();
   const networkIdsByChain = new Map();
 
@@ -246,10 +385,124 @@ export function validateManifestSnapshot(manifest, config) {
     manifestIndex.set(tupleKey, { entry, contractsByName });
   }
 
+  // Validate and index explicit legacy overrides (must never shadow canonical records)
+  const legacyNetworks = new Map();
+  const legacyContracts = new Map();
+
+  if (!isRecord(legacyOverrides)) {
+    errors.push(`${LEGACY_OVERRIDES_REL_PATH} must be a JSON object`);
+  } else {
+    if (legacyOverrides.schemaVersion !== 1) {
+      errors.push(
+        `unsupported ${LEGACY_OVERRIDES_REL_PATH} schemaVersion "${String(legacyOverrides.schemaVersion)}" (expected 1)`,
+      );
+    }
+
+    for (const [idx, net] of (Array.isArray(legacyOverrides.networks)
+      ? legacyOverrides.networks
+      : []
+    ).entries()) {
+      const label = `legacyOverrides.networks[${idx}]`;
+      if (!isRecord(net)) {
+        errors.push(`${label}: entry must be an object`);
+        continue;
+      }
+      const { chain, network, networkId, rpcUrl, reason, contracts } = net;
+      if (!VALID_CHAINS.has(chain)) {
+        errors.push(`${label}: unsupported chain "${String(chain)}"`);
+        continue;
+      }
+      if (typeof network !== 'string' || !SLUG_RE.test(network)) {
+        errors.push(`${label}: invalid network slug "${String(network)}"`);
+        continue;
+      }
+      if (!isNonEmptyString(reason)) {
+        errors.push(`${label}: legacy override must document a non-empty reason`);
+      }
+      const tupleKey = `${chain}:${network}`;
+      if (manifestIndex.has(tupleKey)) {
+        errors.push(
+          `${label}: legacy network override (${chain}, ${network}) shadows a canonical manifest record — remove it from ${LEGACY_OVERRIDES_REL_PATH}`,
+        );
+        continue;
+      }
+      if (legacyNetworks.has(tupleKey)) {
+        errors.push(`${label}: duplicate legacy network override (${chain}, ${network})`);
+        continue;
+      }
+      validateNetworkId(chain, networkId, label, errors);
+      validateUrl(rpcUrl, 'rpcUrl', label, errors);
+
+      const contractsByName = new Map();
+      if (!Array.isArray(contracts) || contracts.length === 0) {
+        errors.push(`${label}: contracts must be a non-empty array`);
+      } else {
+        for (const [cIdx, contract] of contracts.entries()) {
+          if (!isRecord(contract) || !isNonEmptyString(contract.name)) {
+            errors.push(`${label}.contracts[${cIdx}]: missing contract name`);
+            continue;
+          }
+          if (!isNonEmptyString(contract.reason)) {
+            errors.push(
+              `${label}.contracts[${cIdx}] (${contract.name}): legacy override must document a non-empty reason`,
+            );
+          }
+          if (contractsByName.has(contract.name)) {
+            errors.push(`${label}: duplicate legacy contract "${contract.name}"`);
+            continue;
+          }
+          contractsByName.set(contract.name, contract);
+        }
+      }
+      legacyNetworks.set(tupleKey, { entry: net, contractsByName });
+    }
+
+    for (const [idx, item] of (Array.isArray(legacyOverrides.contracts)
+      ? legacyOverrides.contracts
+      : []
+    ).entries()) {
+      const label = `legacyOverrides.contracts[${idx}]`;
+      if (!isRecord(item)) {
+        errors.push(`${label}: entry must be an object`);
+        continue;
+      }
+      const { chain, network, name, id, reason } = item;
+      if (!VALID_CHAINS.has(chain)) {
+        errors.push(`${label}: unsupported chain "${String(chain)}"`);
+        continue;
+      }
+      if (typeof network !== 'string' || !SLUG_RE.test(network)) {
+        errors.push(`${label}: invalid network slug "${String(network)}"`);
+        continue;
+      }
+      if (!isNonEmptyString(name) || !isNonEmptyString(id)) {
+        errors.push(`${label}: missing contract name or id`);
+        continue;
+      }
+      if (!isNonEmptyString(reason)) {
+        errors.push(`${label} (${name}): legacy override must document a non-empty reason`);
+      }
+      const tupleKey = `${chain}:${network}`;
+      const canonical = manifestIndex.get(tupleKey);
+      if (canonical?.contractsByName.has(name)) {
+        errors.push(
+          `${label}: legacy contract override (${chain}, ${network}, ${name}) shadows a canonical manifest contract — remove it from ${LEGACY_OVERRIDES_REL_PATH}`,
+        );
+        continue;
+      }
+      const contractKey = `${tupleKey}:${name}`;
+      if (legacyContracts.has(contractKey)) {
+        errors.push(`${label}: duplicate legacy contract override (${chain}, ${network}, ${name})`);
+        continue;
+      }
+      legacyContracts.set(contractKey, item);
+    }
+  }
+
   const targets = config.targets;
   if (!isRecord(targets)) {
     errors.push('config.targets must be an object mapping evm, stellar, solana, ckb');
-    return { errors, resolved: null };
+    return { errors, resolved: null, legacyUsages };
   }
 
   const resolved = {
@@ -259,6 +512,8 @@ export function validateManifestSnapshot(manifest, config) {
           revision: source.commit,
           manifestPath: source.manifestPath,
           schemaVersion: manifest.schemaVersion,
+          sha256: source.sha256,
+          gitBlobSha1: source.gitBlobSha1,
         }
       : null,
     evm: [],
@@ -266,6 +521,25 @@ export function validateManifestSnapshot(manifest, config) {
     solana: [],
     ckb: [],
   };
+
+  function lookupContract(tupleKey, canonicalContracts, name, sdkField, overridesUsed, label) {
+    const canonical = canonicalContracts.get(name);
+    if (canonical) {
+      return canonical;
+    }
+    const override = legacyContracts.get(`${tupleKey}:${name}`);
+    if (override) {
+      overridesUsed.push(sdkField);
+      legacyUsages.push(`${label}: contract "${name}" (${sdkField}) uses legacy override`);
+      if (strictProvenance) {
+        errors.push(
+          `${label}: contract "${name}" lacks canonical provenance in ${source?.repository}@${source?.commit} (legacy override rejected under --strict-provenance)`,
+        );
+      }
+      return override;
+    }
+    return null;
+  }
 
   for (const chain of ['evm', 'stellar', 'solana', 'ckb']) {
     const chainTargets = targets[chain];
@@ -301,10 +575,23 @@ export function validateManifestSnapshot(manifest, config) {
       }
 
       const tupleKey = `${chain}:${network}`;
-      const matched = manifestIndex.get(tupleKey);
+      const canonicalMatched = manifestIndex.get(tupleKey);
+      const legacyMatched = !canonicalMatched ? legacyNetworks.get(tupleKey) : null;
+      const matched = canonicalMatched ?? legacyMatched;
+
       if (!matched) {
         errors.push(`${tLabel}: manifest has no deployment record for (${chain}, ${network})`);
         continue;
+      }
+
+      const isLegacyNetwork = Boolean(legacyMatched);
+      if (isLegacyNetwork) {
+        legacyUsages.push(`${tLabel}: network (${chain}, ${network}) uses legacy override`);
+        if (strictProvenance) {
+          errors.push(
+            `${tLabel}: network (${chain}, ${network}) lacks canonical provenance in ${source?.repository}@${source?.commit} (legacy override rejected under --strict-provenance)`,
+          );
+        }
       }
 
       const { entry, contractsByName } = matched;
@@ -315,13 +602,24 @@ export function validateManifestSnapshot(manifest, config) {
         continue;
       }
 
-      const trace = {
-        repository: source?.repository ?? '',
-        revision: source?.commit ?? '',
-        schemaVersion: manifest.schemaVersion,
-        chain,
-        network: entry.network,
-        networkId: entry.networkId,
+      const overridesUsed = [];
+
+      const buildTrace = () => {
+        const provenance = isLegacyNetwork
+          ? 'legacy-override'
+          : overridesUsed.length > 0
+            ? 'canonical-with-legacy-overrides'
+            : 'canonical';
+        return {
+          repository: source?.repository ?? '',
+          revision: source?.commit ?? '',
+          schemaVersion: manifest.schemaVersion,
+          chain,
+          network: entry.network,
+          networkId: entry.networkId,
+          provenance,
+          ...(overridesUsed.length > 0 ? { legacyOverrides: overridesUsed } : {}),
+        };
       };
 
       if (chain === 'evm') {
@@ -331,32 +629,53 @@ export function validateManifestSnapshot(manifest, config) {
         validateUrl(target.explorerUrl, 'explorerUrl', tLabel, errors);
         validateUrl(target.subgraphUrl, 'subgraphUrl', tLabel, errors);
 
-        const announcer = requireContract(
-          contractsByName,
+        const announcer = validateContractId(
+          lookupContract(
+            tupleKey,
+            contractsByName,
+            'ERC5564Announcer',
+            'announcer',
+            overridesUsed,
+            tLabel,
+          ),
           'ERC5564Announcer',
           EVM_ADDRESS_RE,
           '0x-prefixed 20-byte address',
           tLabel,
           errors,
         );
-        const registry = requireContract(
-          contractsByName,
+        const registry = validateContractId(
+          lookupContract(
+            tupleKey,
+            contractsByName,
+            'ERC6538Registry',
+            'registry',
+            overridesUsed,
+            tLabel,
+          ),
           'ERC6538Registry',
           EVM_ADDRESS_RE,
           '0x-prefixed 20-byte address',
           tLabel,
           errors,
         );
-        const sender = requireContract(
-          contractsByName,
+        const sender = validateContractId(
+          lookupContract(
+            tupleKey,
+            contractsByName,
+            'WraithSender',
+            'sender',
+            overridesUsed,
+            tLabel,
+          ),
           'WraithSender',
           EVM_ADDRESS_RE,
           '0x-prefixed 20-byte address',
           tLabel,
           errors,
         );
-        const names = requireContract(
-          contractsByName,
+        const names = validateContractId(
+          lookupContract(tupleKey, contractsByName, 'WraithNames', 'names', overridesUsed, tLabel),
           'WraithNames',
           EVM_ADDRESS_RE,
           '0x-prefixed 20-byte address',
@@ -379,7 +698,7 @@ export function validateManifestSnapshot(manifest, config) {
                 sender: sender.id,
                 names: names.id,
               },
-              manifest: trace,
+              manifest: buildTrace(),
             },
           });
         }
@@ -389,16 +708,34 @@ export function validateManifestSnapshot(manifest, config) {
         }
         validateUrl(target.horizonUrl, 'horizonUrl', tLabel, errors);
 
-        const announcer = requireContract(
-          contractsByName,
+        const announcer = validateContractId(
+          isLegacyNetwork
+            ? contractsByName.get('stealth-announcer')
+            : lookupContract(
+                tupleKey,
+                contractsByName,
+                'stealth-announcer',
+                'announcer',
+                overridesUsed,
+                tLabel,
+              ),
           'stealth-announcer',
           STELLAR_CONTRACT_RE,
           '56-character C... Soroban contract ID',
           tLabel,
           errors,
         );
-        const names = requireContract(
-          contractsByName,
+        const names = validateContractId(
+          isLegacyNetwork
+            ? contractsByName.get('wraith-names')
+            : lookupContract(
+                tupleKey,
+                contractsByName,
+                'wraith-names',
+                'names',
+                overridesUsed,
+                tLabel,
+              ),
           'wraith-names',
           STELLAR_CONTRACT_RE,
           '56-character C... Soroban contract ID',
@@ -408,14 +745,18 @@ export function validateManifestSnapshot(manifest, config) {
 
         let announcerV2;
         if (contractsByName.has('stealth-announcer-v2')) {
-          announcerV2 = requireContract(
-            contractsByName,
+          announcerV2 = validateContractId(
+            contractsByName.get('stealth-announcer-v2'),
             'stealth-announcer-v2',
             STELLAR_CONTRACT_RE,
             '56-character C... Soroban contract ID',
             tLabel,
             errors,
           );
+        }
+
+        if (isLegacyNetwork) {
+          overridesUsed.push('announcer', 'names');
         }
 
         if (announcer && names) {
@@ -432,7 +773,7 @@ export function validateManifestSnapshot(manifest, config) {
               horizonUrl: target.horizonUrl,
               sorobanUrl: entry.rpcUrl,
               contracts: contractsObj,
-              manifest: trace,
+              manifest: buildTrace(),
             },
           });
         }
@@ -442,24 +783,38 @@ export function validateManifestSnapshot(manifest, config) {
         }
         validateUrl(target.explorerUrl, 'explorerUrl', tLabel, errors);
 
-        const announcer = requireContract(
-          contractsByName,
+        const announcer = validateContractId(
+          lookupContract(
+            tupleKey,
+            contractsByName,
+            'wraith_announcer',
+            'announcer',
+            overridesUsed,
+            tLabel,
+          ),
           'wraith_announcer',
           SOLANA_BASE58_RE,
           'base58 Solana program ID',
           tLabel,
           errors,
         );
-        const sender = requireContract(
-          contractsByName,
+        const sender = validateContractId(
+          lookupContract(
+            tupleKey,
+            contractsByName,
+            'wraith_sender',
+            'sender',
+            overridesUsed,
+            tLabel,
+          ),
           'wraith_sender',
           SOLANA_BASE58_RE,
           'base58 Solana program ID',
           tLabel,
           errors,
         );
-        const names = requireContract(
-          contractsByName,
+        const names = validateContractId(
+          lookupContract(tupleKey, contractsByName, 'wraith_names', 'names', overridesUsed, tLabel),
           'wraith_names',
           SOLANA_BASE58_RE,
           'base58 Solana program ID',
@@ -479,7 +834,7 @@ export function validateManifestSnapshot(manifest, config) {
                 sender: sender.id,
                 names: names.id,
               },
-              manifest: trace,
+              manifest: buildTrace(),
             },
           });
         }
@@ -489,24 +844,38 @@ export function validateManifestSnapshot(manifest, config) {
         }
         validateUrl(target.explorerUrl, 'explorerUrl', tLabel, errors);
 
-        const stealthLock = requireContract(
-          contractsByName,
+        const stealthLock = validateContractId(
+          lookupContract(
+            tupleKey,
+            contractsByName,
+            'wraith-stealth-lock',
+            'stealthLockCodeHash',
+            overridesUsed,
+            tLabel,
+          ),
           'wraith-stealth-lock',
           HEX32_RE,
           '32-byte lowercase 0x code hash',
           tLabel,
           errors,
         );
-        const namesType = requireContract(
-          contractsByName,
+        const namesType = validateContractId(
+          lookupContract(
+            tupleKey,
+            contractsByName,
+            'wraith-names-type',
+            'namesTypeCodeHash',
+            overridesUsed,
+            tLabel,
+          ),
           'wraith-names-type',
           HEX32_RE,
           '32-byte lowercase 0x code hash',
           tLabel,
           errors,
         );
-        const ckbAuth = requireContract(
-          contractsByName,
+        const ckbAuth = validateContractId(
+          lookupContract(tupleKey, contractsByName, 'ckb-auth', 'ckbAuth', overridesUsed, tLabel),
           'ckb-auth',
           HEX32_RE,
           '32-byte lowercase 0x code hash',
@@ -538,7 +907,7 @@ export function validateManifestSnapshot(manifest, config) {
                 ckbAuth: ckbAuthDep,
                 namesType: namesTypeDep,
               },
-              manifest: trace,
+              manifest: buildTrace(),
             },
           });
         }
@@ -546,7 +915,7 @@ export function validateManifestSnapshot(manifest, config) {
     }
   }
 
-  return { errors, resolved: errors.length === 0 ? resolved : null };
+  return { errors, resolved: errors.length === 0 ? resolved : null, legacyUsages };
 }
 
 function q(str) {
@@ -567,7 +936,7 @@ function formatProp(indent, key, valueExpr) {
 
 function renderManifestBlock(indent, trace) {
   const inner = `${indent}  `;
-  return [
+  const lines = [
     `${indent}manifest: {`,
     formatProp(inner, 'repository', q(trace.repository)),
     formatProp(inner, 'revision', q(trace.revision)),
@@ -575,18 +944,38 @@ function renderManifestBlock(indent, trace) {
     formatProp(inner, 'chain', q(trace.chain)),
     formatProp(inner, 'network', q(trace.network)),
     formatProp(inner, 'networkId', q(trace.networkId)),
-    `${indent}},`,
-  ].join('\n');
+    formatProp(inner, 'provenance', q(trace.provenance)),
+  ];
+  if (trace.legacyOverrides && trace.legacyOverrides.length > 0) {
+    const arr = `[${trace.legacyOverrides.map((k) => q(k)).join(', ')}]`;
+    lines.push(formatProp(inner, 'legacyOverrides', arr));
+  }
+  lines.push(`${indent}},`);
+  return lines.join('\n');
 }
 
 function renderHeader(source) {
   return [
     '// AUTO-GENERATED FILE — DO NOT EDIT BY HAND.',
-    `// Source: ${MANIFEST_REL_PATH}`,
+    `// Source: ${MANIFEST_REL_PATH} (sha256: ${source.sha256})`,
     `// Revision: ${source.repository}@${source.revision}`,
     '// Regenerate with: pnpm deployments:generate',
     '',
   ].join('\n');
+}
+
+function renderManifestTypeLines(chainLiteral) {
+  return `  /** Canonical manifest record, revision, and provenance this deployment was generated from. */
+  manifest: {
+    repository: string;
+    revision: string;
+    schemaVersion: number;
+    chain: '${chainLiteral}';
+    network: string;
+    networkId: string;
+    provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+    legacyOverrides?: readonly string[];
+  };`;
 }
 
 function renderEvmFile(resolved) {
@@ -626,15 +1015,7 @@ export interface EVMChainDeployment {
     sender: HexString;
     names: HexString;
   };
-  /** Canonical manifest record and revision this deployment was generated from. */
-  manifest: {
-    repository: string;
-    revision: string;
-    schemaVersion: number;
-    chain: 'evm';
-    network: string;
-    networkId: string;
-  };
+${renderManifestTypeLines('evm')}
 }
 
 export const DEPLOYMENTS: Record<string, EVMChainDeployment> = {
@@ -699,15 +1080,7 @@ export interface StellarChainDeployment {
     /** Contract that resolves Wraith names to stealth meta-addresses. */
     names: string;
   };
-  /** Canonical manifest record and revision this deployment was generated from. */
-  manifest: {
-    repository: string;
-    revision: string;
-    schemaVersion: number;
-    chain: 'stellar';
-    network: string;
-    networkId: string;
-  };
+${renderManifestTypeLines('stellar')}
 }
 
 /**
@@ -782,15 +1155,7 @@ export interface SolanaChainDeployment {
     sender: string;
     names: string;
   };
-  /** Canonical manifest record and revision this deployment was generated from. */
-  manifest: {
-    repository: string;
-    revision: string;
-    schemaVersion: number;
-    chain: 'solana';
-    network: string;
-    networkId: string;
-  };
+${renderManifestTypeLines('solana')}
 }
 
 export const DEPLOYMENTS: Record<string, SolanaChainDeployment> = {
@@ -854,15 +1219,7 @@ export interface CKBChainDeployment {
     ckbAuth: { txHash: string; index: number };
     namesType: { txHash: string; index: number };
   };
-  /** Canonical manifest record and revision this deployment was generated from. */
-  manifest: {
-    repository: string;
-    revision: string;
-    schemaVersion: number;
-    chain: 'ckb';
-    network: string;
-    networkId: string;
-  };
+${renderManifestTypeLines('ckb')}
 }
 
 export const DEPLOYMENTS: Record<string, CKBChainDeployment> = {
@@ -891,14 +1248,11 @@ export function renderAllDeployments(resolved) {
   };
 }
 
-function normalizeLf(text) {
-  return text.replace(/\r\n/g, '\n');
-}
-
 /**
- * Generates or verifies `src/chains/*\/deployments.ts` against the pinned manifest snapshot.
+ * Generates or verifies `src/chains/*\/deployments.ts` against the unmodified pinned
+ * canonical manifest snapshot and explicit legacy overrides.
  */
-export function generateDeployments({ repoRoot, check = false }) {
+export function generateDeployments({ repoRoot, check = false, strictProvenance = false }) {
   let snapshot;
   try {
     snapshot = loadManifestSnapshot(repoRoot);
@@ -908,16 +1262,23 @@ export function generateDeployments({ repoRoot, check = false }) {
       errors: [error instanceof Error ? error.message : String(error)],
       changedFiles: [],
       checkedFiles: [],
+      legacyUsages: [],
     };
   }
 
-  const { errors, resolved } = validateManifestSnapshot(snapshot.manifest, snapshot.config);
+  const { errors, resolved, legacyUsages } = validateManifestSnapshot(
+    snapshot.manifest,
+    snapshot.config,
+    snapshot.legacyOverrides,
+    { manifestRaw: snapshot.manifestRaw, strictProvenance },
+  );
   if (errors.length > 0 || !resolved) {
     return {
       ok: false,
       errors,
       changedFiles: [],
       checkedFiles: [],
+      legacyUsages,
     };
   }
 
@@ -949,6 +1310,7 @@ export function generateDeployments({ repoRoot, check = false }) {
     errors: driftErrors,
     changedFiles,
     checkedFiles,
+    legacyUsages,
     source: resolved.source,
   };
 }
