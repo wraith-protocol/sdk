@@ -1,3 +1,7 @@
+// AUTO-GENERATED FILE — DO NOT EDIT BY HAND.
+// Source: manifests/contracts-manifest.json (sha256: 38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12)
+// Revision: wraith-protocol/contracts@fb9323d04dabd86226fce1449f38e16a7186d77c
+// Regenerate with: pnpm deployments:generate
 import { UnsupportedAssetError } from '../../errors';
 
 export interface StellarChainDeployment {
@@ -21,6 +25,17 @@ export interface StellarChainDeployment {
     /** Contract that resolves Wraith names to stealth meta-addresses. */
     names: string;
   };
+  /** Canonical manifest record, revision, and provenance this deployment was generated from. */
+  manifest: {
+    repository: string;
+    revision: string;
+    schemaVersion: number;
+    chain: 'stellar';
+    network: string;
+    networkId: string;
+    provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+    legacyOverrides?: readonly string[];
+  };
 }
 
 /**
@@ -40,6 +55,16 @@ export const DEPLOYMENTS: Record<string, StellarChainDeployment> = {
     contracts: {
       announcer: 'CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL',
       names: 'CDEMB3MAE62ZOCCKZPTYSXR5CS5WVENPOU5MDVK4PNKTZXFVDC74AFBV',
+    },
+    manifest: {
+      repository: 'wraith-protocol/contracts',
+      revision: 'fb9323d04dabd86226fce1449f38e16a7186d77c',
+      schemaVersion: 1,
+      chain: 'stellar',
+      network: 'stellar-testnet',
+      networkId: 'Test SDF Network ; September 2015',
+      provenance: 'legacy-override',
+      legacyOverrides: ['announcer', 'names'],
     },
   },
 };
@@ -65,9 +90,8 @@ export const DEPLOYMENTS: Record<string, StellarChainDeployment> = {
  * @see {@link fetchAnnouncements}
  */
 export function getDeployment(chain: string): StellarChainDeployment {
-  const deployment = DEPLOYMENTS[chain];
-  if (!deployment) {
+  if (!Object.prototype.hasOwnProperty.call(DEPLOYMENTS, chain)) {
     throw new UnsupportedAssetError('native', chain);
   }
-  return deployment;
+  return DEPLOYMENTS[chain];
 }

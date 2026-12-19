@@ -46,7 +46,7 @@ const NEVER_PUBLISH = [
   [/(^|\/)node_modules(\/|$)/, 'dependency tree'],
   [/(^|\/)(test|tests|__tests__)(\/|$)/, 'tests'],
   [/(^|\/)src(\/|$)/, 'TypeScript sources'],
-  [/(^|\/)(scripts|examples|docs|audits|packages)(\/|$)/, 'repository-only files'],
+  [/(^|\/)(scripts|examples|docs|audits|packages|manifests)(\/|$)/, 'repository-only files'],
   [/(^|\/)\.github(\/|$)/, 'GitHub configuration'],
   [/(^|\/)(coverage|tmp|temp|\.cache)(\/|$)/, 'build or test leftovers'],
   [/\.map$/, 'source maps'],

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "repository": "wraith-protocol/contracts",
+    "commit": "fb9323d04dabd86226fce1449f38e16a7186d77c",
+    "manifestPath": "deployments/manifest.json",
+    "schemaVersion": 1,
+    "sha256": "38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12",
+    "gitBlobSha1": "471cc3b55708270c8e7a9418351877e39d3f86f0"
+  },
+  "targets": {
+    "evm": [
+      {
+        "sdkKey": "horizen",
+        "network": "horizen-testnet",
+        "expectedNetworkId": "2651420",
+        "name": "Horizen Testnet",
+        "explorerUrl": "https://horizen-testnet.explorer.caldera.xyz",
+        "subgraphUrl": "https://api.goldsky.com/api/public/project_cmhp1xyw0qu8901xcdayke69d/subgraphs/wraith-protocol-horizen-testnet/1.0.0/gn"
+      }
+    ],
+    "stellar": [
+      {
+        "sdkKey": "stellar",
+        "network": "stellar-testnet",
+        "expectedNetworkId": "Test SDF Network ; September 2015",
+        "sdkNetwork": "testnet",
+        "horizonUrl": "https://horizon-testnet.stellar.org"
+      }
+    ],
+    "solana": [
+      {
+        "sdkKey": "solana",
+        "network": "solana-devnet",
+        "expectedNetworkId": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+        "cluster": "devnet",
+        "explorerUrl": "https://explorer.solana.com"
+      }
+    ],
+    "ckb": [
+      {
+        "sdkKey": "ckb",
+        "network": "ckb-testnet",
+        "expectedNetworkId": "0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606",
+        "sdkNetwork": "testnet",
+        "explorerUrl": "https://pudge.explorer.nervos.org"
+      }
+    ]
+  }
+}

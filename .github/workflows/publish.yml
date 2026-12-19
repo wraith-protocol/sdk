@@ -29,6 +29,8 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - run: pnpm install --frozen-lockfile
+      - name: Verify chain deployment tables match the pinned manifest
+        run: pnpm deployments:check
       - run: pnpm build
       - run: pnpm test
 
