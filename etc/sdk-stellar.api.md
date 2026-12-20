@@ -494,12 +494,14 @@ export interface HorizonClient {
 export interface HorizonClientConfig {
     fetchImpl?: typeof fetch;
     horizonUrl: string;
+    maxResponseBytes?: number;
     retry?: Partial<RetryPolicy>;
     timeouts?: RequestTimeouts;
 }
 
 // @public
 export interface HorizonRequestOptions {
+    maxResponseBytes?: number;
     retry?: Partial<RetryPolicy>;
     timeouts?: RequestTimeouts;
 }
@@ -676,6 +678,7 @@ export interface RpcClientConfig {
     fetchImpl?: typeof fetch;
     // (undocumented)
     healthCheckPath?: string;
+    maxResponseBytes?: number;
     // (undocumented)
     retry?: {
         maxRetries: number;
@@ -694,6 +697,7 @@ export interface RpcEndpoint {
 
 // @public
 export interface RpcRequestOptions {
+    maxResponseBytes?: number;
     timeouts?: RequestTimeouts;
     tracer?: Tracer;
 }

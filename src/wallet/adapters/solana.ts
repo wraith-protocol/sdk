@@ -1,7 +1,9 @@
-import type { SolanaChainWalletAdapter } from '../adapter';
+import type { SolanaChainWalletAdapter, WalletSessionIdentity } from '../adapter';
 
 /** Structural subset exposed by `@solana/wallet-adapter` wallets. */
 export interface SolanaWalletAdapterLike {
+  /** Optional backing adapter/provider instance for provider-swap detection. */
+  adapter?: object;
   publicKey: { toBase58(): string } | null;
   signMessage?: (message: Uint8Array) => Promise<Uint8Array>;
 }
@@ -23,6 +25,11 @@ export class SolanaWalletAdapter implements SolanaChainWalletAdapter {
   async getAddress(): Promise<string> {
     if (!this.wallet.publicKey) throw new Error('The Solana wallet is not connected.');
     return this.wallet.publicKey.toBase58();
+  }
+
+  /** Returns the backing adapter/wallet object reference for session-swap detection. */
+  getSessionIdentity(): WalletSessionIdentity {
+    return this.wallet.adapter ?? this.wallet;
   }
 }
 

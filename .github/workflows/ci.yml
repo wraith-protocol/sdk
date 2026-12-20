@@ -95,6 +95,28 @@ jobs:
       # import fails to resolve from npm in a clean fixture.
       - run: pnpm test:packages
 
+  framework-conformance:
+    name: Framework behavioral conformance (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [workspace, lowest-peer]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Runs the shared behavioral conformance fixture against packed tarballs
+      # for React, Vue, Svelte, Solid, and Agent across both workspace and
+      # lowest-supported peer versions.
+      - run: pnpm test:conformance:frameworks -- --mode=${{ matrix.mode }}
+
   framework-types:
     name: Framework package types
     runs-on: ubuntu-latest

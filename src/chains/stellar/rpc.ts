@@ -1,5 +1,11 @@
-import { RPCRequestError, RPCRetryExhaustedError, RPCTimeoutError } from '../../errors';
+import {
+  RPCRequestError,
+  RPCResponseError,
+  RPCRetryExhaustedError,
+  RPCTimeoutError,
+} from '../../errors';
 import { withSpan, type Tracer, type Span } from '../../telemetry';
+import { discardBody, readErrorText, readJsonBody, resolveMaxResponseBytes } from './bounded-body';
 import { AttemptDeadline, resolveTimeouts, type RequestTimeouts } from './timeouts';
 
 export interface RpcEndpoint {
@@ -26,6 +32,12 @@ export interface RpcClientConfig {
    * a failure for retry and failover. Defaults to 10 s for the headers and 30 s in total.
    */
   timeouts?: RequestTimeouts;
+  /**
+   * Most bytes accepted from one successful response body. A larger body is cancelled while it
+   * streams and the call rejects with `RPCResponseError`, without a retry or failover. Defaults
+   * to 1 MiB.
+   */
+  maxResponseBytes?: number;
 }
 
 /** Optional per-call overrides for {@link RpcClient.request}. */
@@ -34,6 +46,8 @@ export interface RpcRequestOptions {
   tracer?: Tracer;
   /** Overrides the client's timeouts for this call only. */
   timeouts?: RequestTimeouts;
+  /** Overrides the client's response size limit for this call only. */
+  maxResponseBytes?: number;
 }
 
 export interface RpcClient {
@@ -86,6 +100,7 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
   const fetchImpl = config.fetchImpl ?? globalThis.fetch;
   const clientTracer = config.tracer;
   const clientTimeouts = resolveTimeouts(config.timeouts);
+  const clientMaxResponseBytes = resolveMaxResponseBytes(config.maxResponseBytes);
 
   const states: EndpointState[] = config.endpoints.map((ep) => ({
     url: ep.url,
@@ -158,10 +173,11 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
     opts: RpcRequestOptions = {},
   ): Promise<T> {
     const timeouts = resolveTimeouts(clientTimeouts, opts.timeouts);
+    const maxResponseBytes = resolveMaxResponseBytes(clientMaxResponseBytes, opts.maxResponseBytes);
     return withSpan(
       'stellar.rpc.request',
       { 'wraith.rpc.method': method, 'wraith.rpc.path': path },
-      (span) => requestInner<T>(method, path, body, span, timeouts),
+      (span) => requestInner<T>(method, path, body, span, timeouts, maxResponseBytes),
       opts.tracer ?? clientTracer,
     );
   }
@@ -172,7 +188,10 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
     body: unknown,
     span: Span,
     timeouts: Required<RequestTimeouts>,
+    maxResponseBytes: number,
   ): Promise<T> {
+    const tooLarge = (reason: string) =>
+      new RPCResponseError('stellar', 'RpcClient.request', 'body', reason);
     // Each endpoint needs at least `failureThreshold` attempts for the circuit
     // breaker to trip and trigger failover — otherwise a low maxRetries could
     // exhaust the loop before failover is ever reachable.
@@ -219,7 +238,7 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
 
         if (response.ok) {
           span.setAttribute('wraith.rpc.status', response.status);
-          const data = (await deadline.read(response.json())) as T;
+          const data = (await readJsonBody(deadline, response, maxResponseBytes, tooLarge)) as T;
           // Healthy only once the body is in: an endpoint that sends headers and then stalls
           // must keep counting failures so the circuit breaker can fail over.
           markHealthy(state);
@@ -228,6 +247,7 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
 
         if (DEFAULT_RETRYABLE_STATUSES.includes(response.status)) {
           deadline.dispose();
+          discardBody(response);
           state.consecutiveFailures++;
           if (state.consecutiveFailures >= failureThreshold) {
             markUnhealthy(state);
@@ -249,8 +269,7 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
           continue;
         }
 
-        const data = await deadline.read(response.json()).catch(() => ({}));
-        throw new RPCRequestError(url, response.status, JSON.stringify(data));
+        throw new RPCRequestError(url, response.status, await readErrorText(deadline, response));
       } catch (err) {
         deadline.dispose();
         if (
@@ -261,6 +280,12 @@ export function createRpcClient(config: RpcClientConfig): RpcClient {
         }
 
         if (err instanceof RPCRetryExhaustedError) {
+          throw err;
+        }
+
+        // The size of a response follows from the request, so the same request would get an
+        // oversized body again: a retry or a failover only downloads it once more.
+        if (err instanceof RPCResponseError) {
           throw err;
         }
 

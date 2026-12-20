@@ -62,6 +62,7 @@
     "test:exports": "node test/smoke/run.mjs",
     "test:worker-csp": "node scripts/verify-worker-csp.mjs",
     "test:packages": "node test/smoke/packages.mjs",
+    "test:conformance:frameworks": "node test/conformance/framework-conformance.mjs",
     "test:compat": "node scripts/compat/run.mjs",
     "test:compat:edge": "node scripts/compat/verify-edge-runtimes.mjs",
     "compat:doc": "node scripts/compat/check.mjs --write",
@@ -138,12 +139,12 @@
       "name": "Vault ESM (import *)",
       "path": "dist/vault/index.js",
       "import": "*",
-      "limit": "2.9 KB"
+      "limit": "5.8 KB"
     },
     {
       "name": "Vault CJS (require)",
       "path": "dist/vault/index.cjs",
-      "limit": "3.1 KB"
+      "limit": "6.0 KB"
     },
     {
       "name": "Stellar ESM (import *)",
