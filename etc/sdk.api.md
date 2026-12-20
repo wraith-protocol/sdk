@@ -1325,13 +1325,13 @@ export abstract class WraithWalletError extends WraithError {
 
 // Warnings were encountered during analysis:
 //
-// dist/unified-BDZslc3q.d.ts:179:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_2" needs to be exported by the entry point index.d.ts
-// dist/unified-BDZslc3q.d.ts:184:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement$1" needs to be exported by the entry point index.d.ts
-// dist/unified-BDZslc3q.d.ts:189:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_3" needs to be exported by the entry point index.d.ts
-// dist/unified-BDZslc3q.d.ts:194:5 - (ae-forgotten-export) The symbol "MatchedStealthCell" needs to be exported by the entry point index.d.ts
-// dist/worker-core-CXsS7Ak8.d.ts:131:5 - (ae-forgotten-export) The symbol "Announcement" needs to be exported by the entry point index.d.ts
-// dist/worker-core-CXsS7Ak8.d.ts:136:5 - (ae-forgotten-export) The symbol "Announcement$1" needs to be exported by the entry point index.d.ts
-// dist/worker-core-CXsS7Ak8.d.ts:142:5 - (ae-forgotten-export) The symbol "Announcement_2" needs to be exported by the entry point index.d.ts
+// dist/unified-BL7h5iCa.d.ts:179:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_2" needs to be exported by the entry point index.d.ts
+// dist/unified-BL7h5iCa.d.ts:184:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement$1" needs to be exported by the entry point index.d.ts
+// dist/unified-BL7h5iCa.d.ts:189:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_3" needs to be exported by the entry point index.d.ts
+// dist/unified-BL7h5iCa.d.ts:194:5 - (ae-forgotten-export) The symbol "MatchedStealthCell" needs to be exported by the entry point index.d.ts
+// dist/worker-core-DnKtVd42.d.ts:131:5 - (ae-forgotten-export) The symbol "Announcement" needs to be exported by the entry point index.d.ts
+// dist/worker-core-DnKtVd42.d.ts:136:5 - (ae-forgotten-export) The symbol "Announcement$1" needs to be exported by the entry point index.d.ts
+// dist/worker-core-DnKtVd42.d.ts:142:5 - (ae-forgotten-export) The symbol "Announcement_2" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 
