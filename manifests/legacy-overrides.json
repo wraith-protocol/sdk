@@ -7,7 +7,7 @@
       "network": "stellar-testnet",
       "networkId": "Test SDF Network ; September 2015",
       "rpcUrl": "https://soroban-testnet.stellar.org",
-      "reason": "wraith-protocol/contracts@fb9323d04dabd86226fce1449f38e16a7186d77c does not yet publish a deployments/stellar/stellar-testnet.json record in deployments/manifest.json.",
+      "reason": "wraith-protocol/contracts@965743d5372e00a363a52d379cee47c0e84685b4 does not yet publish a deployments/stellar/stellar-testnet.json record in deployments/manifest.json.",
       "contracts": [
         {
           "name": "stealth-announcer",
@@ -28,14 +28,14 @@
       "network": "horizen-testnet",
       "name": "WraithSender",
       "id": "0x226C5eb4e139D9fa01cc09eA318638b090b12095",
-      "reason": "Upstream wraith-protocol/contracts@fb9323d04dabd86226fce1449f38e16a7186d77c lists WraithSender as undeployed on horizen-testnet; preserved as an explicit legacy override for existing SDK builders and golden test vectors until upstream records it."
+      "reason": "Upstream wraith-protocol/contracts@965743d5372e00a363a52d379cee47c0e84685b4 lists WraithSender as undeployed on horizen-testnet; preserved as an explicit legacy override for existing SDK builders and golden test vectors until upstream records it."
     },
     {
       "chain": "evm",
       "network": "horizen-testnet",
       "name": "WraithNames",
       "id": "0x3d46f709a99A3910f52bD292211Eb5D557F882D6",
-      "reason": "Upstream wraith-protocol/contracts@fb9323d04dabd86226fce1449f38e16a7186d77c lists WraithNames as undeployed on horizen-testnet; preserved as an explicit legacy override for existing SDK builders and conformance tests until upstream records it."
+      "reason": "Upstream wraith-protocol/contracts@965743d5372e00a363a52d379cee47c0e84685b4 lists WraithNames as undeployed on horizen-testnet; preserved as an explicit legacy override for existing SDK builders and conformance tests until upstream records it."
     }
   ]
 }

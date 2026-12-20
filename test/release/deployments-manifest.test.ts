@@ -237,6 +237,14 @@ describe('Canonical manifest deployment generation & release checks', () => {
     expect(strictResult.errors.some((e: string) => e.includes('WraithSender'))).toBe(true);
     expect(strictResult.errors.some((e: string) => e.includes('WraithNames'))).toBe(true);
     expect(strictResult.errors.some((e: string) => e.includes('stellar-testnet'))).toBe(true);
+
+    // Release workflow must gate publishing on the strict upstream-verified check so
+    // non-canonical legacy overrides can never be shipped.
+    const publishWorkflow = readFileSync(join(REPO_ROOT, '.github/workflows/publish.yml'), 'utf8');
+    expect(publishWorkflow).toContain('pnpm deployments:release-check');
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+    expect(pkg.scripts['deployments:release-check']).toContain('--strict-provenance');
+    expect(pkg.scripts['deployments:release-check']).toContain('--verify-upstream');
   });
 
   it('rejects legacy overrides that shadow canonical manifest records or lack a reason', () => {

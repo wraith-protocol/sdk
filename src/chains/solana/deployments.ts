@@ -1,6 +1,6 @@
 // AUTO-GENERATED FILE — DO NOT EDIT BY HAND.
 // Source: manifests/contracts-manifest.json (sha256: 38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12)
-// Revision: wraith-protocol/contracts@fb9323d04dabd86226fce1449f38e16a7186d77c
+// Revision: wraith-protocol/contracts@965743d5372e00a363a52d379cee47c0e84685b4
 // Regenerate with: pnpm deployments:generate
 import { UnsupportedAssetError } from '../../errors';
 
@@ -38,7 +38,7 @@ export const DEPLOYMENTS: Record<string, SolanaChainDeployment> = {
     },
     manifest: {
       repository: 'wraith-protocol/contracts',
-      revision: 'fb9323d04dabd86226fce1449f38e16a7186d77c',
+      revision: '965743d5372e00a363a52d379cee47c0e84685b4',
       schemaVersion: 1,
       chain: 'solana',
       network: 'solana-devnet',

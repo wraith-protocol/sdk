@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "source": {
     "repository": "wraith-protocol/contracts",
-    "commit": "fb9323d04dabd86226fce1449f38e16a7186d77c",
+    "commit": "965743d5372e00a363a52d379cee47c0e84685b4",
     "manifestPath": "deployments/manifest.json",
     "schemaVersion": 1,
     "sha256": "38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12",

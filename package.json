@@ -84,6 +84,7 @@
     "deployments:check": "node scripts/release/generate-deployments.mjs --check",
     "deployments:check:strict": "node scripts/release/generate-deployments.mjs --check --strict-provenance",
     "deployments:verify-upstream": "node scripts/release/generate-deployments.mjs --check --verify-upstream",
+    "deployments:release-check": "node scripts/release/generate-deployments.mjs --check --strict-provenance --verify-upstream",
     "pack:check": "node scripts/release/verify-pack.mjs",
     "audit": "pnpm audit",
     "audit:ci": "node scripts/security-audit.mjs"
