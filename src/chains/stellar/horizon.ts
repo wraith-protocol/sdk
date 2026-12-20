@@ -1,4 +1,5 @@
-import { RPCRequestError, RPCRetryExhaustedError } from '../../errors';
+import { HorizonResponseError, RPCRequestError, RPCRetryExhaustedError } from '../../errors';
+import { discardBody, readErrorText, readJsonBody, resolveMaxResponseBytes } from './bounded-body';
 import { AttemptDeadline, resolveTimeouts, type RequestTimeouts } from './timeouts';
 
 /** HTTP statuses that trigger a retry by default. */
@@ -27,6 +28,11 @@ export interface HorizonClientConfig {
    * under the retry policy. Defaults to 10 s for the headers and 30 s in total.
    */
   timeouts?: RequestTimeouts;
+  /**
+   * Most bytes accepted from one successful response body. A larger body is cancelled while it
+   * streams and the call rejects with `HorizonResponseError`, without a retry. Defaults to 1 MiB.
+   */
+  maxResponseBytes?: number;
 }
 
 /** Per-call overrides for {@link HorizonClient.get} and {@link HorizonClient.post}. */
@@ -35,6 +41,8 @@ export interface HorizonRequestOptions {
   retry?: Partial<RetryPolicy>;
   /** Overrides the client's timeouts for this call only. */
   timeouts?: RequestTimeouts;
+  /** Overrides the client's response size limit for this call only. */
+  maxResponseBytes?: number;
 }
 
 export interface HorizonClient {
@@ -95,6 +103,7 @@ export function createHorizonClient(config: HorizonClientConfig): HorizonClient 
   const defaultPolicy = resolveRetryPolicy(config.retry);
   const fetchImpl = config.fetchImpl ?? globalThis.fetch;
   const defaultTimeouts = resolveTimeouts(config.timeouts);
+  const defaultMaxResponseBytes = resolveMaxResponseBytes(config.maxResponseBytes);
 
   async function request<T>(
     method: string,
@@ -104,7 +113,12 @@ export function createHorizonClient(config: HorizonClientConfig): HorizonClient 
   ): Promise<T> {
     const policy = resolveRetryPolicy({ ...defaultPolicy, ...overrides?.retry });
     const timeouts = resolveTimeouts(defaultTimeouts, overrides?.timeouts);
+    const maxResponseBytes = resolveMaxResponseBytes(
+      defaultMaxResponseBytes,
+      overrides?.maxResponseBytes,
+    );
     const url = `${baseUrl}${path}`;
+    const tooLarge = (reason: string) => new HorizonResponseError(url, 'body', reason);
 
     let lastError: Error | undefined;
 
@@ -128,27 +142,30 @@ export function createHorizonClient(config: HorizonClientConfig): HorizonClient 
         const response = await deadline.send(fetchImpl, url, init);
 
         if (response.ok) {
-          return (await deadline.read(response.json())) as T;
+          return (await readJsonBody(deadline, response, maxResponseBytes, tooLarge)) as T;
         }
 
         if (policy.retryableStatuses.includes(response.status)) {
-          deadline.dispose();
           if (policy.maxRetries > 0 && attempt < policy.maxRetries) {
+            deadline.dispose();
+            discardBody(response);
             const delay = calculateDelay(attempt, policy, response);
             lastError = new RPCRequestError(url, response.status);
             await sleep(delay);
             continue;
           }
           if (policy.maxRetries > 0) {
+            deadline.dispose();
+            discardBody(response);
             throw new RPCRetryExhaustedError(url, policy.maxRetries, `HTTP ${response.status}`);
           }
         }
 
-        const data = await deadline.read(response.json()).catch(() => ({}));
-        throw new RPCRequestError(url, response.status, JSON.stringify(data));
+        throw new RPCRequestError(url, response.status, await readErrorText(deadline, response));
       } catch (err) {
         deadline.dispose();
-        if (err instanceof RPCRequestError) throw err;
+        // The same request would get the same oversized body: a retry only downloads it again.
+        if (err instanceof RPCRequestError || err instanceof HorizonResponseError) throw err;
 
         lastError = err instanceof Error ? err : new Error(String(err));
 

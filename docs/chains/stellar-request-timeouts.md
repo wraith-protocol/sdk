@@ -75,6 +75,27 @@ try {
 
 `cause` is not enumerable and is left out of `toJSON()`, the same as on the wallet errors.
 
+## Response size limit
+
+Both clients also cap how much of a response they will hold in memory, so an endpoint cannot make
+a request allocate an unbounded body within the request timeout.
+
+- A successful body is read as a stream and abandoned once it passes `maxResponseBytes`
+  (default 1 MiB). A `Content-Length` above the limit is rejected before the body is read. The
+  call rejects with `HorizonResponseError` (Horizon client) or `RPCResponseError` (RPC client)
+  and is not retried or failed over, because the next attempt would download the same body.
+- `RPCRequestError` keeps at most 4096 characters of a non-2xx body, taken from its first 4096 bytes.
+- A runtime whose `fetch` exposes no body stream, such as React Native, has buffered the body
+  before the SDK sees it. The limit is then applied to the buffered text, so it still bounds what
+  is parsed and returned, but not what the runtime downloaded.
+
+```ts
+const horizon = createHorizonClient({ horizonUrl, maxResponseBytes: 4 * 1024 * 1024 });
+
+// Override for a single call.
+await rpc.request('POST', '/', body, { maxResponseBytes: 8 * 1024 * 1024 });
+```
+
 ## One-shot Horizon helpers
 
 `findStrictReceivePath()`, `buildMultisigStealthWithdraw()` (when it loads the account from
