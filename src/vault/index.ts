@@ -1,49 +1,133 @@
 import { UnsupportedCapabilityError, type UnsupportedCapabilityDetails } from '../base-error';
+import {
+  DEFAULT_KDF_HASH,
+  DEFAULT_PBKDF2_ITERATIONS,
+  VAULT_ENVELOPE_VERSION,
+  buildEntryAad,
+  buildMetaAad,
+  constantTimeEqual,
+  createV2MetaParams,
+  decryptBytes,
+  decryptJson,
+  deriveAesKey,
+  encryptBytes,
+  encryptJson,
+  isValidIterations,
+  isValidKdfHash,
+  needsRotation,
+  parseVaultEntry,
+  parseVaultMeta,
+  toPublicMetadata,
+  zeroize,
+  type ParsedVaultMeta,
+  type VaultCipherParams,
+  type VaultEntryRecord,
+  type VaultEntryRecordV1,
+  type VaultEntryRecordV2,
+  type VaultEnvelopeVersion,
+  type VaultKdfHash,
+  type VaultKdfParams,
+  type VaultMetaRecordV2,
+  type VaultMetadata,
+  type VaultSerializationFormat,
+} from './envelope';
 
-export { UnsupportedCapabilityError, type UnsupportedCapabilityDetails };
+export {
+  UnsupportedCapabilityError,
+  VAULT_ENVELOPE_VERSION,
+  zeroize,
+  type UnsupportedCapabilityDetails,
+  type VaultCipherParams,
+  type VaultEnvelopeVersion,
+  type VaultKdfHash,
+  type VaultKdfParams,
+  type VaultMetadata,
+  type VaultSerializationFormat,
+};
 
 const DB_NAME = 'wraith-vault';
 const DB_VERSION = 1;
 const STORE_META = 'meta';
 const STORE_ENTRIES = 'entries';
 const VAULT_META_KEY = 'vault';
-const DEFAULT_PBKDF2_ITERATIONS = 210_000;
 const DEFAULT_IDLE_LOCK_MS = 5 * 60 * 1000;
+const MAX_ROTATION_ATTEMPTS = 5;
+const MAX_PUT_ATTEMPTS = 3;
+
+class SnapshotDriftError extends Error {
+  constructor() {
+    super('Vault state changed concurrently.');
+  }
+}
+
+function metaMatchesSnapshot(liveRaw: unknown, snapshotRaw: unknown): boolean {
+  return JSON.stringify(liveRaw ?? null) === JSON.stringify(snapshotRaw ?? null);
+}
+
+function entriesMatchSnapshot(liveEntries: unknown[], snapshotEntries: unknown[]): boolean {
+  if (liveEntries.length !== snapshotEntries.length) {
+    return false;
+  }
+  const snapshotMap = new Map<string, string>();
+  for (const entry of snapshotEntries) {
+    const key = entry && typeof entry === 'object' ? (entry as { key?: unknown }).key : undefined;
+    if (typeof key !== 'string') {
+      return false;
+    }
+    snapshotMap.set(key, JSON.stringify(entry));
+  }
+  if (snapshotMap.size !== liveEntries.length) {
+    return false;
+  }
+  for (const entry of liveEntries) {
+    const key = entry && typeof entry === 'object' ? (entry as { key?: unknown }).key : undefined;
+    if (typeof key !== 'string' || snapshotMap.get(key) !== JSON.stringify(entry)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export interface KeyVaultOptions {
   dbName?: string;
   iterations?: number;
+  kdfHash?: VaultKdfHash;
+  rotateOnUnlock?: boolean;
   idleTimeoutMs?: number | null;
   lockOnBlur?: boolean;
   lockOnVisibilityChange?: boolean;
 }
 
-interface VaultMetaRecord {
-  key: typeof VAULT_META_KEY;
-  salt: string;
-  checkIv: string;
-  checkCiphertext: string;
-  iterations: number;
-}
-
-interface VaultEntryRecord {
-  key: string;
-  iv: string;
-  ciphertext: string;
+export interface VaultRotationOptions {
+  newPassphrase?: string;
+  iterations?: number;
+  kdfHash?: VaultKdfHash;
 }
 
 interface ResolvedOptions {
   dbName: string;
   iterations: number;
+  kdfHash: VaultKdfHash;
+  rotateOnUnlock: boolean;
   idleTimeoutMs: number | null;
   lockOnBlur: boolean;
   lockOnVisibilityChange: boolean;
 }
 
 function resolveOptions(options: KeyVaultOptions = {}): ResolvedOptions {
+  const iterations = options.iterations ?? DEFAULT_PBKDF2_ITERATIONS;
+  if (!isValidIterations(iterations)) {
+    throw new Error('KeyVault iterations must be a positive safe integer.');
+  }
+  const kdfHash = options.kdfHash ?? DEFAULT_KDF_HASH;
+  if (!isValidKdfHash(kdfHash)) {
+    throw new Error(`Unsupported KeyVault KDF hash: ${String(kdfHash)}.`);
+  }
   return {
     dbName: options.dbName ?? DB_NAME,
-    iterations: options.iterations ?? DEFAULT_PBKDF2_ITERATIONS,
+    iterations,
+    kdfHash,
+    rotateOnUnlock: options.rotateOnUnlock ?? true,
     idleTimeoutMs:
       options.idleTimeoutMs === undefined ? DEFAULT_IDLE_LOCK_MS : options.idleTimeoutMs,
     lockOnBlur: options.lockOnBlur ?? true,
@@ -80,148 +164,40 @@ function assertBrowserSupport(): void {
   }
 }
 
-function assertUnlocked(key: CryptoKey | null): asserts key is CryptoKey {
-  if (!key) {
+function assertUnlocked(
+  key: CryptoKey | null,
+  meta: ParsedVaultMeta | null,
+): asserts key is CryptoKey {
+  if (!key || !meta) {
     throw new Error('KeyVault is locked. Call vault.unlock(passphrase) first.');
   }
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
+async function authenticateMeta(key: CryptoKey, meta: ParsedVaultMeta): Promise<void> {
+  const aad =
+    meta.version === VAULT_ENVELOPE_VERSION
+      ? buildMetaAad({
+          version: VAULT_ENVELOPE_VERSION,
+          kdf: meta.kdf,
+          cipher: meta.cipher,
+          serialization: meta.serialization,
+        })
+      : undefined;
 
-function base64ToBytes(base64: string): Uint8Array {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-function encodeValue(value: unknown): unknown {
-  if (value instanceof Uint8Array) {
-    return { __vaultType: 'Uint8Array', data: bytesToBase64(value) };
+  let check: unknown;
+  try {
+    check = await decryptJson<unknown>(key, meta.checkIv, meta.checkCiphertext, meta.cipher, aad);
+  } catch {
+    throw new Error(
+      'Unable to unlock KeyVault. The passphrase is incorrect or the vault is corrupt.',
+    );
   }
 
-  if (value instanceof ArrayBuffer) {
-    return { __vaultType: 'ArrayBuffer', data: bytesToBase64(new Uint8Array(value)) };
+  if (!check || typeof check !== 'object' || (check as { ok?: unknown }).ok !== true) {
+    throw new Error(
+      'Unable to unlock KeyVault. The passphrase is incorrect or the vault is corrupt.',
+    );
   }
-
-  if (value instanceof Date) {
-    return { __vaultType: 'Date', data: value.toISOString() };
-  }
-
-  if (typeof value === 'bigint') {
-    return { __vaultType: 'bigint', data: value.toString() };
-  }
-
-  if (Array.isArray(value)) {
-    return value.map((item) => encodeValue(item));
-  }
-
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) {
-      out[key] = encodeValue(item);
-    }
-    return out;
-  }
-
-  return value;
-}
-
-function decodeValue(value: unknown): unknown {
-  if (!value || typeof value !== 'object') {
-    return value;
-  }
-
-  if (Array.isArray(value)) {
-    return value.map((item) => decodeValue(item));
-  }
-
-  const record = value as Record<string, unknown>;
-  if (record.__vaultType === 'Uint8Array') {
-    return base64ToBytes(String(record.data));
-  }
-
-  if (record.__vaultType === 'ArrayBuffer') {
-    return base64ToBytes(String(record.data)).buffer;
-  }
-
-  if (record.__vaultType === 'Date') {
-    return new Date(String(record.data));
-  }
-
-  if (record.__vaultType === 'bigint') {
-    return BigInt(String(record.data));
-  }
-
-  const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(record)) {
-    if (key === '__vaultType') continue;
-    out[key] = decodeValue(item);
-  }
-  return out;
-}
-
-function toBytes(input: string): Uint8Array {
-  return new TextEncoder().encode(input);
-}
-
-async function deriveAesKey(
-  passphrase: string,
-  salt: Uint8Array,
-  iterations: number,
-): Promise<CryptoKey> {
-  const passphraseKey = await crypto.subtle.importKey(
-    'raw',
-    toBytes(passphrase) as BufferSource,
-    'PBKDF2',
-    false,
-    ['deriveKey'],
-  );
-
-  return crypto.subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt: salt as BufferSource,
-      iterations,
-      hash: 'SHA-256',
-    },
-    passphraseKey,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  );
-}
-
-async function encryptJson(
-  key: CryptoKey,
-  payload: unknown,
-): Promise<{ iv: string; ciphertext: string }> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const plaintext = toBytes(JSON.stringify(encodeValue(payload)));
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: iv as BufferSource },
-    key,
-    plaintext as BufferSource,
-  );
-  return { iv: bytesToBase64(iv), ciphertext: bytesToBase64(new Uint8Array(ciphertext)) };
-}
-
-async function decryptJson<T>(key: CryptoKey, iv: string, ciphertext: string): Promise<T> {
-  const plaintext = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: base64ToBytes(iv) as BufferSource },
-    key,
-    base64ToBytes(ciphertext) as BufferSource,
-  );
-  return decodeValue(JSON.parse(new TextDecoder().decode(plaintext))) as T;
 }
 
 export class KeyVault {
@@ -229,6 +205,9 @@ export class KeyVault {
   private dbPromise: Promise<IDBDatabase> | null = null;
   private db: IDBDatabase | null = null;
   private cryptoKey: CryptoKey | null = null;
+  private activeMeta: ParsedVaultMeta | null = null;
+  private activeRawMeta: unknown = null;
+  private lockEpoch = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly onActivity = () => this.resetIdleTimer();
   private readonly onBlur = () => {
@@ -246,28 +225,148 @@ export class KeyVault {
   }
 
   async unlock(passphrase: string): Promise<void> {
-    const db = await this.openDB();
-    const meta = await this.getMeta(db);
-    const resolvedMeta = meta ?? (await this.createMeta(db, passphrase, this.options.iterations));
-
-    const salt = base64ToBytes(resolvedMeta.salt);
-    const key = await deriveAesKey(passphrase, salt, resolvedMeta.iterations);
+    const epoch = this.lockEpoch;
+    const wasUnlocked = this.cryptoKey !== null;
+    this.installAutoLockHooks();
 
     try {
-      await decryptJson<unknown>(key, resolvedMeta.checkIv, resolvedMeta.checkCiphertext);
-    } catch {
-      throw new Error(
-        'Unable to unlock KeyVault. The passphrase is incorrect or the vault is corrupt.',
-      );
+      const db = await this.openDB();
+      this.assertLockEpoch(epoch, 'unlock');
+      const rawMeta = await this.getRawMeta(db);
+      this.assertLockEpoch(epoch, 'unlock');
+
+      if (!rawMeta) {
+        const {
+          meta,
+          rawMeta: createdRawMeta,
+          key,
+        } = await this.createMeta(
+          db,
+          passphrase,
+          this.options.iterations,
+          this.options.kdfHash,
+          epoch,
+        );
+        this.assertLockEpoch(epoch, 'unlock');
+        this.cryptoKey = key;
+        this.activeMeta = meta;
+        this.activeRawMeta = createdRawMeta;
+        this.resetIdleTimer();
+        return;
+      }
+
+      const parsedMeta = parseVaultMeta(rawMeta);
+      const currentKey = await deriveAesKey(passphrase, parsedMeta.kdf);
+      this.assertLockEpoch(epoch, 'unlock');
+      await authenticateMeta(currentKey, parsedMeta);
+      this.assertLockEpoch(epoch, 'unlock');
+
+      let activeKey = currentKey;
+      let activeMeta = parsedMeta;
+      let activeRawMeta: unknown = rawMeta;
+
+      if (
+        this.options.rotateOnUnlock &&
+        needsRotation(parsedMeta, {
+          iterations: this.options.iterations,
+          kdfHash: this.options.kdfHash,
+        })
+      ) {
+        const rotated = await this.rotateInternal(
+          db,
+          passphrase,
+          currentKey,
+          parsedMeta,
+          rawMeta,
+          passphrase,
+          this.options.iterations,
+          this.options.kdfHash,
+          epoch,
+        );
+        activeKey = rotated.key;
+        activeMeta = rotated.meta;
+        activeRawMeta = rotated.rawMeta;
+      }
+
+      this.assertLockEpoch(epoch, 'unlock');
+      this.cryptoKey = activeKey;
+      this.activeMeta = activeMeta;
+      this.activeRawMeta = activeRawMeta;
+      this.resetIdleTimer();
+    } catch (err) {
+      if (!wasUnlocked && this.cryptoKey === null) {
+        this.removeAutoLockHooks();
+      }
+      throw err;
+    }
+  }
+
+  async rotate(currentPassphrase: string, options: VaultRotationOptions = {}): Promise<void> {
+    const targetIterations = options.iterations ?? this.options.iterations;
+    if (!isValidIterations(targetIterations)) {
+      throw new Error('KeyVault iterations must be a positive safe integer.');
+    }
+    const targetKdfHash = options.kdfHash ?? this.options.kdfHash;
+    if (!isValidKdfHash(targetKdfHash)) {
+      throw new Error(`Unsupported KeyVault KDF hash: ${String(targetKdfHash)}.`);
     }
 
-    this.cryptoKey = key;
-    this.installAutoLockHooks();
-    this.resetIdleTimer();
+    const epoch = this.lockEpoch;
+    const wasUnlocked = this.cryptoKey !== null;
+    const db = await this.openDB();
+    this.assertLockEpoch(epoch, 'rotation');
+    const rawMeta = await this.getRawMeta(db);
+    this.assertLockEpoch(epoch, 'rotation');
+    if (!rawMeta) {
+      throw new Error('KeyVault is not initialized. Call vault.unlock(passphrase) first.');
+    }
+
+    const parsedMeta = parseVaultMeta(rawMeta);
+    const currentKey = await deriveAesKey(currentPassphrase, parsedMeta.kdf);
+    this.assertLockEpoch(epoch, 'rotation');
+    await authenticateMeta(currentKey, parsedMeta);
+    this.assertLockEpoch(epoch, 'rotation');
+
+    const nextPassphrase = options.newPassphrase ?? currentPassphrase;
+    const rotated = await this.rotateInternal(
+      db,
+      currentPassphrase,
+      currentKey,
+      parsedMeta,
+      rawMeta,
+      nextPassphrase,
+      targetIterations,
+      targetKdfHash,
+      epoch,
+    );
+
+    this.assertLockEpoch(epoch, 'rotation');
+    if (wasUnlocked) {
+      this.cryptoKey = rotated.key;
+      this.activeMeta = rotated.meta;
+      this.activeRawMeta = rotated.rawMeta;
+      this.resetIdleTimer();
+    } else if (this.db) {
+      this.db.close();
+      this.db = null;
+      this.dbPromise = null;
+    }
+  }
+
+  async getMetadata(): Promise<VaultMetadata | null> {
+    const db = await this.openDB();
+    const rawMeta = await this.getRawMeta(db);
+    if (!rawMeta) {
+      return null;
+    }
+    return toPublicMetadata(parseVaultMeta(rawMeta));
   }
 
   async lock(): Promise<void> {
+    this.lockEpoch += 1;
     this.cryptoKey = null;
+    this.activeMeta = null;
+    this.activeRawMeta = null;
     this.clearIdleTimer();
     this.removeAutoLockHooks();
     if (this.db) {
@@ -278,43 +377,359 @@ export class KeyVault {
   }
 
   async put<T>(label: string, keys: T): Promise<void> {
-    const key = this.cryptoKey;
-    assertUnlocked(key);
-    const db = await this.openDB();
-    const record = await encryptJson(key, keys);
+    const epoch = this.lockEpoch;
 
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_ENTRIES, 'readwrite');
-      tx.objectStore(STORE_ENTRIES).put({
-        key: label,
-        iv: record.iv,
-        ciphertext: record.ciphertext,
-      } satisfies VaultEntryRecord);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    for (let attempt = 0; attempt < MAX_PUT_ATTEMPTS; attempt += 1) {
+      const key = this.cryptoKey;
+      const meta = this.activeMeta;
+      const expectedRawMeta = this.activeRawMeta;
+      assertUnlocked(key, meta);
+      const db = await this.openDB();
 
-    this.resetIdleTimer();
+      let entryRecord: VaultEntryRecord;
+      if (meta!.version === VAULT_ENVELOPE_VERSION) {
+        const aad = buildEntryAad(
+          label,
+          {
+            version: VAULT_ENVELOPE_VERSION,
+            cipher: meta!.cipher,
+            serialization: meta!.serialization,
+          },
+          meta!.kdf,
+        );
+        const encrypted = await encryptJson(key, keys, meta!.cipher, aad);
+        entryRecord = {
+          key: label,
+          version: VAULT_ENVELOPE_VERSION,
+          cipher: { ...meta!.cipher },
+          serialization: meta!.serialization,
+          iv: encrypted.iv,
+          ciphertext: encrypted.ciphertext,
+        } satisfies VaultEntryRecordV2;
+      } else {
+        const encrypted = await encryptJson(key, keys, meta!.cipher);
+        entryRecord = {
+          key: label,
+          iv: encrypted.iv,
+          ciphertext: encrypted.ciphertext,
+        } satisfies VaultEntryRecordV1;
+      }
+
+      if (this.lockEpoch !== epoch || !this.cryptoKey || !this.activeMeta) {
+        throw new Error('KeyVault is locked. Call vault.unlock(passphrase) first.');
+      }
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction([STORE_META, STORE_ENTRIES], 'readwrite');
+          let drifted = false;
+          let lockedDuringTx = false;
+
+          const metaStore = tx.objectStore(STORE_META);
+          const entriesStore = tx.objectStore(STORE_ENTRIES);
+          const metaReq = metaStore.get(VAULT_META_KEY);
+
+          metaReq.onsuccess = () => {
+            if (this.lockEpoch !== epoch) {
+              lockedDuringTx = true;
+              tx.abort();
+              return;
+            }
+            if (expectedRawMeta !== null && !metaMatchesSnapshot(metaReq.result, expectedRawMeta)) {
+              drifted = true;
+              tx.abort();
+              return;
+            }
+            entriesStore.put(entryRecord);
+          };
+
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('Failed to write vault entry.'));
+          tx.onabort = () => {
+            if (lockedDuringTx) {
+              reject(new Error('KeyVault is locked. Call vault.unlock(passphrase) first.'));
+            } else if (drifted) {
+              reject(new SnapshotDriftError());
+            } else {
+              reject(tx.error ?? new Error('Vault write transaction aborted.'));
+            }
+          };
+        });
+
+        this.resetIdleTimer();
+        return;
+      } catch (err) {
+        if (err instanceof SnapshotDriftError) {
+          if (this.activeRawMeta !== expectedRawMeta && this.cryptoKey && this.activeMeta) {
+            continue;
+          }
+          throw new Error('Vault metadata changed concurrently; unlock again before writing.');
+        }
+        throw err;
+      }
+    }
+
+    throw new Error('Vault write aborted after repeated concurrent modifications.');
   }
 
   async get<T>(label: string): Promise<T | null> {
     const key = this.cryptoKey;
-    assertUnlocked(key);
+    const meta = this.activeMeta;
+    assertUnlocked(key, meta);
     const db = await this.openDB();
-    const record = await new Promise<VaultEntryRecord | null>((resolve, reject) => {
+    const rawRecord = await new Promise<unknown>((resolve, reject) => {
       const tx = db.transaction(STORE_ENTRIES, 'readonly');
       const req = tx.objectStore(STORE_ENTRIES).get(label);
-      req.onsuccess = () => resolve((req.result as VaultEntryRecord | undefined) ?? null);
+      req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => reject(req.error);
     });
 
-    if (!record) {
+    if (!rawRecord) {
       return null;
     }
 
-    const value = await decryptJson<T>(key, record.iv, record.ciphertext);
+    const record = parseVaultEntry(rawRecord, meta!.version);
+    const aad =
+      record.version === VAULT_ENVELOPE_VERSION
+        ? buildEntryAad(
+            record.key,
+            {
+              version: VAULT_ENVELOPE_VERSION,
+              cipher: record.cipher,
+              serialization: record.serialization,
+            },
+            meta!.kdf,
+          )
+        : undefined;
+
+    const value = await decryptJson<T>(key, record.iv, record.ciphertext, record.cipher, aad);
     this.resetIdleTimer();
     return value;
+  }
+
+  private assertLockEpoch(epoch: number, operation: 'unlock' | 'rotation'): void {
+    if (this.lockEpoch !== epoch) {
+      throw new Error(`KeyVault was locked while ${operation} was in progress.`);
+    }
+  }
+
+  private async rotateInternal(
+    db: IDBDatabase,
+    currentPassphrase: string,
+    currentKey: CryptoKey,
+    currentMeta: ParsedVaultMeta,
+    currentRawMeta: unknown,
+    nextPassphrase: string,
+    targetIterations: number,
+    targetKdfHash: VaultKdfHash,
+    epoch: number,
+  ): Promise<{ meta: ParsedVaultMeta; rawMeta: VaultMetaRecordV2; key: CryptoKey }> {
+    let workingKey = currentKey;
+    let workingMeta = currentMeta;
+    let workingRawMeta = currentRawMeta;
+
+    for (let attempt = 0; attempt < MAX_ROTATION_ATTEMPTS; attempt += 1) {
+      this.assertLockEpoch(epoch, 'rotation');
+
+      if (attempt > 0) {
+        const freshRawMeta = await this.getRawMeta(db);
+        this.assertLockEpoch(epoch, 'rotation');
+        if (!freshRawMeta) {
+          throw new Error('KeyVault is not initialized. Call vault.unlock(passphrase) first.');
+        }
+        if (!metaMatchesSnapshot(freshRawMeta, workingRawMeta)) {
+          const freshMeta = parseVaultMeta(freshRawMeta);
+          const freshKey = await deriveAesKey(currentPassphrase, freshMeta.kdf);
+          this.assertLockEpoch(epoch, 'rotation');
+          await authenticateMeta(freshKey, freshMeta);
+          this.assertLockEpoch(epoch, 'rotation');
+          workingKey = freshKey;
+          workingMeta = freshMeta;
+          workingRawMeta = freshRawMeta;
+        }
+      }
+
+      const rawEntries = await this.getAllRawEntries(db);
+      this.assertLockEpoch(epoch, 'rotation');
+      const decryptedEntries: Array<{ key: string; plaintext: Uint8Array }> = [];
+
+      try {
+        for (const rawEntry of rawEntries) {
+          const entry = parseVaultEntry(rawEntry, workingMeta.version);
+          const aad =
+            entry.version === VAULT_ENVELOPE_VERSION
+              ? buildEntryAad(
+                  entry.key,
+                  {
+                    version: VAULT_ENVELOPE_VERSION,
+                    cipher: entry.cipher,
+                    serialization: entry.serialization,
+                  },
+                  workingMeta.kdf,
+                )
+              : undefined;
+          const plaintext = await decryptBytes(
+            workingKey,
+            entry.iv,
+            entry.ciphertext,
+            entry.cipher,
+            aad,
+          );
+          decryptedEntries.push({ key: entry.key, plaintext });
+        }
+
+        this.assertLockEpoch(epoch, 'rotation');
+
+        const nextMetaBase = createV2MetaParams(targetIterations, targetKdfHash);
+        const nextKey = await deriveAesKey(nextPassphrase, nextMetaBase.kdf);
+        this.assertLockEpoch(epoch, 'rotation');
+        const nextMetaAad = buildMetaAad(nextMetaBase);
+        const nextCheck = await encryptJson(
+          nextKey,
+          { ok: true },
+          nextMetaBase.cipher,
+          nextMetaAad,
+        );
+
+        const nextMetaRecord: VaultMetaRecordV2 = {
+          ...nextMetaBase,
+          checkIv: nextCheck.iv,
+          checkCiphertext: nextCheck.ciphertext,
+        };
+        const nextParsedMeta = parseVaultMeta(nextMetaRecord);
+
+        const nextEntries: VaultEntryRecordV2[] = [];
+        for (const { key: entryKey, plaintext } of decryptedEntries) {
+          const entryAad = buildEntryAad(
+            entryKey,
+            {
+              version: VAULT_ENVELOPE_VERSION,
+              cipher: nextMetaRecord.cipher,
+              serialization: nextMetaRecord.serialization,
+            },
+            nextMetaRecord.kdf,
+          );
+          const encrypted = await encryptBytes(nextKey, plaintext, nextMetaRecord.cipher, entryAad);
+          nextEntries.push({
+            key: entryKey,
+            version: VAULT_ENVELOPE_VERSION,
+            cipher: { ...nextMetaRecord.cipher },
+            serialization: nextMetaRecord.serialization,
+            iv: encrypted.iv,
+            ciphertext: encrypted.ciphertext,
+          });
+        }
+
+        // Authenticate the entire replacement envelope in memory before committing.
+        await authenticateMeta(nextKey, nextParsedMeta);
+        for (let i = 0; i < nextEntries.length; i += 1) {
+          const candidate = nextEntries[i];
+          const expected = decryptedEntries[i].plaintext;
+          const entryAad = buildEntryAad(
+            candidate.key,
+            {
+              version: VAULT_ENVELOPE_VERSION,
+              cipher: candidate.cipher,
+              serialization: candidate.serialization,
+            },
+            nextMetaRecord.kdf,
+          );
+          const verified = await decryptBytes(
+            nextKey,
+            candidate.iv,
+            candidate.ciphertext,
+            candidate.cipher,
+            entryAad,
+          );
+          try {
+            if (!constantTimeEqual(verified, expected)) {
+              throw new Error('Vault rotation verification failed: decrypted payload mismatch.');
+            }
+          } finally {
+            zeroize(verified);
+          }
+        }
+
+        this.assertLockEpoch(epoch, 'rotation');
+
+        // Verify the metadata and entry snapshot inside the same readwrite commit
+        // transaction so any concurrent put() or rotation triggers an atomic abort and retry.
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction([STORE_META, STORE_ENTRIES], 'readwrite');
+          let drifted = false;
+          let lockedDuringTx = false;
+
+          const metaStore = tx.objectStore(STORE_META);
+          const entriesStore = tx.objectStore(STORE_ENTRIES);
+          const liveMetaReq = metaStore.get(VAULT_META_KEY);
+          const liveEntriesReq = entriesStore.getAll();
+
+          let metaDone = false;
+          let entriesDone = false;
+          let liveMeta: unknown = null;
+          let liveEntries: unknown[] = [];
+
+          const maybeCommit = () => {
+            if (!metaDone || !entriesDone) {
+              return;
+            }
+            if (this.lockEpoch !== epoch) {
+              lockedDuringTx = true;
+              tx.abort();
+              return;
+            }
+            if (
+              !metaMatchesSnapshot(liveMeta, workingRawMeta) ||
+              !entriesMatchSnapshot(liveEntries, rawEntries)
+            ) {
+              drifted = true;
+              tx.abort();
+              return;
+            }
+            metaStore.put(nextMetaRecord);
+            for (const entry of nextEntries) {
+              entriesStore.put(entry);
+            }
+          };
+
+          liveMetaReq.onsuccess = () => {
+            liveMeta = liveMetaReq.result ?? null;
+            metaDone = true;
+            maybeCommit();
+          };
+          liveEntriesReq.onsuccess = () => {
+            liveEntries = (liveEntriesReq.result as unknown[]) ?? [];
+            entriesDone = true;
+            maybeCommit();
+          };
+
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('Vault rotation transaction failed.'));
+          tx.onabort = () => {
+            if (lockedDuringTx) {
+              reject(new Error('KeyVault was locked while rotation was in progress.'));
+            } else if (drifted) {
+              reject(new SnapshotDriftError());
+            } else {
+              reject(tx.error ?? new Error('Vault rotation transaction aborted.'));
+            }
+          };
+        });
+
+        return { meta: nextParsedMeta, rawMeta: nextMetaRecord, key: nextKey };
+      } catch (err) {
+        if (err instanceof SnapshotDriftError) {
+          continue;
+        }
+        throw err;
+      } finally {
+        for (const item of decryptedEntries) {
+          zeroize(item.plaintext);
+        }
+      }
+    }
+
+    throw new Error('Vault rotation aborted after repeated concurrent modifications.');
   }
 
   private openDB(): Promise<IDBDatabase> {
@@ -327,14 +742,12 @@ export class KeyVault {
 
       req.onupgradeneeded = (evt) => {
         const db = (evt.target as IDBOpenDBRequest).result;
-        if (db.objectStoreNames.contains(STORE_META)) {
-          db.deleteObjectStore(STORE_META);
+        if (!db.objectStoreNames.contains(STORE_META)) {
+          db.createObjectStore(STORE_META, { keyPath: 'key' });
         }
-        if (db.objectStoreNames.contains(STORE_ENTRIES)) {
-          db.deleteObjectStore(STORE_ENTRIES);
+        if (!db.objectStoreNames.contains(STORE_ENTRIES)) {
+          db.createObjectStore(STORE_ENTRIES, { keyPath: 'key' });
         }
-        db.createObjectStore(STORE_META, { keyPath: 'key' });
-        db.createObjectStore(STORE_ENTRIES, { keyPath: 'key' });
       };
 
       req.onsuccess = () => {
@@ -353,11 +766,20 @@ export class KeyVault {
     return this.dbPromise;
   }
 
-  private async getMeta(db: IDBDatabase): Promise<VaultMetaRecord | null> {
+  private async getRawMeta(db: IDBDatabase): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_META, 'readonly');
       const req = tx.objectStore(STORE_META).get(VAULT_META_KEY);
-      req.onsuccess = () => resolve((req.result as VaultMetaRecord | undefined) ?? null);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  private async getAllRawEntries(db: IDBDatabase): Promise<unknown[]> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_ENTRIES, 'readonly');
+      const req = tx.objectStore(STORE_ENTRIES).getAll();
+      req.onsuccess = () => resolve((req.result as unknown[]) ?? []);
       req.onerror = () => reject(req.error);
     });
   }
@@ -366,26 +788,32 @@ export class KeyVault {
     db: IDBDatabase,
     passphrase: string,
     iterations: number,
-  ): Promise<VaultMetaRecord> {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const key = await deriveAesKey(passphrase, salt, iterations);
-    const check = await encryptJson(key, { ok: true });
-    const meta: VaultMetaRecord = {
-      key: VAULT_META_KEY,
-      salt: bytesToBase64(salt),
+    kdfHash: VaultKdfHash,
+    epoch: number,
+  ): Promise<{ meta: ParsedVaultMeta; rawMeta: VaultMetaRecordV2; key: CryptoKey }> {
+    const metaBase = createV2MetaParams(iterations, kdfHash);
+    const key = await deriveAesKey(passphrase, metaBase.kdf);
+    this.assertLockEpoch(epoch, 'unlock');
+    const metaAad = buildMetaAad(metaBase);
+    const check = await encryptJson(key, { ok: true }, metaBase.cipher, metaAad);
+    const metaRecord: VaultMetaRecordV2 = {
+      ...metaBase,
       checkIv: check.iv,
       checkCiphertext: check.ciphertext,
-      iterations,
     };
+    const parsedMeta = parseVaultMeta(metaRecord);
+    await authenticateMeta(key, parsedMeta);
+    this.assertLockEpoch(epoch, 'unlock');
 
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_META, 'readwrite');
-      tx.objectStore(STORE_META).put(meta);
+      tx.objectStore(STORE_META).put(metaRecord);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to initialize vault metadata.'));
+      tx.onabort = () => reject(tx.error ?? new Error('Vault initialization aborted.'));
     });
 
-    return meta;
+    return { meta: parsedMeta, rawMeta: metaRecord, key };
   }
 
   private installAutoLockHooks(): void {
