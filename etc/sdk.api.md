@@ -133,6 +133,7 @@ export interface BaseWalletAdapter<TChain extends WalletAdapterChain, TSignature
     // (undocumented)
     getAddress(): Promise<string>;
     getNetwork?(): Promise<string>;
+    getSessionIdentity?(): Promise<WalletSessionIdentity | undefined> | WalletSessionIdentity | undefined;
     // (undocumented)
     signMessage(message: Uint8Array): Promise<TSignature>;
 }
@@ -242,20 +243,25 @@ export const DEFAULT_CHAIN_REQUEST_BUDGET: {
 // Warning: (ae-forgotten-export) The symbol "StealthKeys$1" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export function deriveStealthKeysFromWallet(adapter: StellarWalletAdapter): Promise<StealthKeys$1>;
+export function deriveStealthKeysFromWallet(adapter: StellarWalletAdapter, options?: DeriveStealthKeysOptions): Promise<StealthKeys$1>;
 
 // Warning: (ae-forgotten-export) The symbol "StealthKeys" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export function deriveStealthKeysFromWallet(adapter: EvmWalletAdapter): Promise<StealthKeys>;
+export function deriveStealthKeysFromWallet(adapter: EvmWalletAdapter, options?: DeriveStealthKeysOptions): Promise<StealthKeys>;
 
 // Warning: (ae-forgotten-export) The symbol "StealthKeys_2" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export function deriveStealthKeysFromWallet(adapter: SolanaChainWalletAdapter): Promise<StealthKeys_2>;
+export function deriveStealthKeysFromWallet(adapter: SolanaChainWalletAdapter, options?: DeriveStealthKeysOptions): Promise<StealthKeys_2>;
 
 // @public (undocumented)
-export function deriveStealthKeysFromWallet(adapter: WalletAdapter): Promise<StealthKeys$1 | StealthKeys | StealthKeys_2>;
+export function deriveStealthKeysFromWallet(adapter: WalletAdapter, options?: DeriveStealthKeysOptions): Promise<StealthKeys$1 | StealthKeys | StealthKeys_2>;
+
+// @public
+export interface DeriveStealthKeysOptions {
+    signal?: AbortSignal;
+}
 
 // @public
 export const DOMAIN_AUTH_MAGIC = "WRAITH-DOMAIN-SIG-V1";
@@ -321,6 +327,7 @@ export class FreighterWalletAdapter implements StellarWalletAdapter {
     // (undocumented)
     getAddress(): Promise<string>;
     getNetwork(): Promise<string>;
+    getSessionIdentity(): WalletSessionIdentity;
     // (undocumented)
     signMessage(message: Uint8Array): Promise<Uint8Array>;
 }
@@ -342,6 +349,7 @@ export interface FreighterWalletApi {
             message?: string;
         };
     }>;
+    provider?: object;
     // (undocumented)
     signMessage(message: string): Promise<{
         signedMessage?: Uint8Array | string;
@@ -868,12 +876,14 @@ export class SolanaWalletAdapter implements SolanaChainWalletAdapter {
     readonly chain: "solana";
     // (undocumented)
     getAddress(): Promise<string>;
+    getSessionIdentity(): WalletSessionIdentity;
     // (undocumented)
     signMessage(message: Uint8Array): Promise<Uint8Array>;
 }
 
 // @public
 export interface SolanaWalletAdapterLike {
+    adapter?: object;
     // (undocumented)
     publicKey: {
         toBase58(): string;
@@ -988,6 +998,7 @@ export class ViemWalletAdapter implements EvmWalletAdapter {
     // (undocumented)
     getAddress(): Promise<string>;
     getNetwork(): Promise<string>;
+    getSessionIdentity(): WalletSessionIdentity;
     // (undocumented)
     signMessage(message: Uint8Array): Promise<HexString_2>;
 }
@@ -1010,6 +1021,7 @@ export interface ViemWalletClient {
             raw: Uint8Array;
         };
     }): Promise<HexString_2>;
+    transport?: object;
 }
 
 // @public (undocumented)
@@ -1079,6 +1091,18 @@ export class WalletRequestFailedError extends WraithWalletError {
     constructor(details?: WalletErrorDetails);
     // (undocumented)
     readonly code = "WRAITH/WALLET/REQUEST_FAILED";
+    // (undocumented)
+    describe(): string;
+}
+
+// @public
+export type WalletSessionIdentity = string | number | symbol | object;
+
+// @public
+export class WalletStaleSessionError extends WraithWalletError {
+    constructor(details?: WalletErrorDetails);
+    // (undocumented)
+    readonly code = "WRAITH/WALLET/STALE_SESSION";
     // (undocumented)
     describe(): string;
 }

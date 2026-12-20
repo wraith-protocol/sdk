@@ -1,9 +1,11 @@
 import { WalletUnavailableError } from '../../errors';
-import type { StellarWalletAdapter } from '../adapter';
+import type { StellarWalletAdapter, WalletSessionIdentity } from '../adapter';
 import { normalizeWalletError } from '../errors';
 
 /** Minimal Freighter API surface used by the adapter. */
 export interface FreighterWalletApi {
+  /** Optional backing provider instance for provider-swap detection. */
+  provider?: object;
   signMessage(message: string): Promise<{
     signedMessage?: Uint8Array | string;
     error?: string | { message?: string };
@@ -74,6 +76,11 @@ export class FreighterWalletAdapter implements StellarWalletAdapter {
       );
     }
     return result.networkPassphrase;
+  }
+
+  /** Returns the backing provider object reference for session-swap detection. */
+  getSessionIdentity(): WalletSessionIdentity {
+    return this.wallet.provider ?? this.wallet;
   }
 }
 
