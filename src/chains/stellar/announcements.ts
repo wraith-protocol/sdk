@@ -1,4 +1,4 @@
-import type { Announcement, Network } from './types';
+import type { Announcement } from './types';
 import { bytesToHex, extractMemo } from './utils';
 import { getDeployment } from './deployments';
 import type { StellarChainDeployment } from './deployments';
@@ -8,7 +8,84 @@ import {
   buildV2BucketEventFilterBatches,
   type SorobanEventFilter,
 } from './event-filters';
+import {
+  AnnouncementBudgetExceededError,
+  AnnouncementCursorError,
+  HorizonResponseError,
+  RPCAbortedError,
+} from '../../errors';
+import {
+  requestBoundedJson,
+  resolveAnnouncementBounds,
+  resolveAnnouncementRetry,
+  resolveAnnouncementTimeouts,
+  type AnnouncementRetryPolicy,
+  type ResolvedAnnouncementRetryPolicy,
+  type ResolvedAnnouncementTimeouts,
+} from '../announcementFetch';
+import {
+  isRecord,
+  MAX_RPC_RECORDS,
+  MAX_RPC_RESPONSE_BYTES,
+  MAX_RPC_STRING_CHARS,
+  readBoundedJson,
+} from '../rpcValidation';
+import type { RequestTimeouts } from './timeouts';
 import { Address, xdr } from '@stellar/stellar-sdk';
+
+const MAX_CONFIGURABLE_RESPONSE_BYTES = MAX_RPC_RESPONSE_BYTES * 64;
+const MAX_LEDGER_SEARCH_STEPS = 64;
+
+interface StellarTransportConfig {
+  timeouts: ResolvedAnnouncementTimeouts;
+  retry: ResolvedAnnouncementRetryPolicy;
+  maxResponseBytes: number;
+  signal?: AbortSignal;
+}
+
+interface StellarPageBudget {
+  pages: number;
+  fetched: number;
+  maxPages: number;
+}
+
+function resolveMaxResponseBytes(value: number | undefined): number {
+  if (value === undefined) return MAX_RPC_RESPONSE_BYTES;
+  if (!Number.isInteger(value) || value < 1 || value > MAX_CONFIGURABLE_RESPONSE_BYTES) {
+    throw new RangeError(
+      `maxResponseBytes must be an integer between 1 and ${MAX_CONFIGURABLE_RESPONSE_BYTES}, got ${String(value)}`,
+    );
+  }
+  return value;
+}
+
+async function requestStellarJson(
+  operation: string,
+  url: string,
+  endpoint: string,
+  transport: StellarTransportConfig,
+  init?: RequestInit,
+): Promise<unknown> {
+  const context = { chain: 'stellar', operation };
+  try {
+    return await requestBoundedJson({
+      chain: 'stellar',
+      url,
+      endpoint,
+      init,
+      signal: transport.signal,
+      timeouts: transport.timeouts,
+      retry: transport.retry,
+      readJson: (response, attemptSignal) =>
+        readBoundedJson(response, context, url, transport.maxResponseBytes, attemptSignal),
+    });
+  } catch (err) {
+    if (err instanceof RPCAbortedError) {
+      throw new DOMException('This operation was aborted', 'AbortError');
+    }
+    throw err;
+  }
+}
 
 export interface FetchAnnouncementsOptions {
   /** Earliest ledger to include, inclusive. Ignored when cursor is provided. */
@@ -44,6 +121,20 @@ export interface FetchAnnouncementsOptions {
    * iterators are closed, and the stream throws an `AbortError` (`DOMException`).
    */
   signal?: AbortSignal;
+  /** Per-attempt connect and request timeouts for Soroban RPC and Horizon calls. */
+  timeouts?: RequestTimeouts;
+  /** Retry/backoff policy for transient HTTP failures (429/5xx) and timeouts. */
+  retry?: AnnouncementRetryPolicy;
+  /**
+   * Maximum number of `getEvents` pages fetched across one scan.
+   * @defaultValue 100
+   */
+  maxPages?: number;
+  /**
+   * Maximum response body size accepted from one Soroban RPC or Horizon request, in bytes.
+   * @defaultValue 1048576
+   */
+  maxResponseBytes?: number;
 }
 
 /**
@@ -169,6 +260,13 @@ function assertEventsResult(
   if (!Array.isArray(events)) {
     throw invalidPayload('result.events must be an array', 'result.events', { endpoint });
   }
+  if (events.length > MAX_RPC_RECORDS) {
+    throw invalidPayload(
+      `result.events exceeds page limit of ${MAX_RPC_RECORDS}`,
+      'result.events',
+      { endpoint },
+    );
+  }
   return events as Record<string, unknown>[];
 }
 
@@ -178,12 +276,19 @@ function rpcErrorMessage(data: Record<string, unknown>): string | undefined {
   return typeof message === 'string' ? message : undefined;
 }
 
-function resultCursor(data: Record<string, unknown>): string | undefined {
+function resultCursor(data: Record<string, unknown>, endpoint: string): string | undefined {
   if (!data.result || typeof data.result !== 'object' || Array.isArray(data.result)) {
     return undefined;
   }
   const cursor = (data.result as Record<string, unknown>).cursor;
-  return typeof cursor === 'string' ? cursor : undefined;
+  if (cursor === undefined) return undefined;
+  if (typeof cursor !== 'string') {
+    throw invalidPayload('result.cursor must be a string', 'result.cursor', { endpoint });
+  }
+  if (cursor.length > MAX_RPC_STRING_CHARS) {
+    throw invalidPayload('result.cursor exceeds maximum length', 'result.cursor', { endpoint });
+  }
+  return cursor.length > 0 ? cursor : undefined;
 }
 
 function assertEvent(event: unknown, endpoint: string): asserts event is Record<string, unknown> {
@@ -216,35 +321,55 @@ export interface ChunkRange {
 }
 
 /**
- * Fetches announcements from a specific ledger range.
+ * Fetches announcements from a specific ledger range through the bounded transport.
  * @internal
  */
 async function* fetchAnnouncementsRange(
   sorobanUrl: string,
-  announcerContract: string,
   filterGroups: SorobanEventFilter[][],
   startLedger: number,
   toLedger: number | undefined,
   seen: Set<string>,
-  signal?: AbortSignal,
+  transport: StellarTransportConfig,
+  budget: StellarPageBudget,
+  initialCursor?: string,
 ): AsyncGenerator<{ announcement: Announcement; ledger: number }> {
+  const signal = transport.signal;
+  const singleFilterGroup = filterGroups.length === 1;
+
   for (const filters of filterGroups) {
     let hasMore = true;
-    let groupCursor: string | undefined = undefined;
+    let groupCursor = singleFilterGroup ? initialCursor : undefined;
+    const seenCursors = new Set<string>();
+    if (groupCursor) {
+      seenCursors.add(groupCursor);
+    }
 
     while (hasMore) {
       throwIfAborted(signal);
+      if (budget.pages >= budget.maxPages) {
+        throw new AnnouncementBudgetExceededError({
+          chain: 'stellar',
+          budget: 'pages',
+          limit: budget.maxPages,
+          fetched: budget.fetched,
+          cursor: groupCursor,
+        });
+      }
 
       const params: Record<string, unknown> = {
         filters,
-        pagination: groupCursor ? { limit: 1000, cursor: groupCursor } : { limit: 1000 },
+        pagination: groupCursor
+          ? { limit: MAX_RPC_RECORDS, cursor: groupCursor }
+          : { limit: MAX_RPC_RECORDS },
       };
 
       if (!groupCursor) {
         params.startLedger = startLedger;
       }
 
-      const res = await fetch(sorobanUrl, {
+      budget.pages++;
+      const rawData = await requestStellarJson('getEvents', sorobanUrl, sorobanUrl, transport, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -253,10 +378,9 @@ async function* fetchAnnouncementsRange(
           method: 'getEvents',
           params,
         }),
-        signal,
       });
 
-      const data = assertRpcEnvelope(await res.json(), sorobanUrl);
+      const data = assertRpcEnvelope(rawData, sorobanUrl);
       const errorMessage = rpcErrorMessage(data);
       if (errorMessage) {
         const range = parseLedgerRange(errorMessage);
@@ -286,15 +410,27 @@ async function* fetchAnnouncementsRange(
         const ann = parseAnnouncementEvent(event, { endpoint: sorobanUrl });
         if (ann && ledger !== undefined) {
           throwIfAborted(signal);
+          budget.fetched++;
           yield { announcement: ann, ledger };
         }
       }
 
-      if (!hasMore || events.length < 1000) {
+      if (!hasMore || events.length < MAX_RPC_RECORDS) {
         hasMore = false;
       } else {
-        groupCursor = resultCursor(data);
-        if (!groupCursor) hasMore = false;
+        const nextCursor = resultCursor(data, sorobanUrl);
+        if (!nextCursor) {
+          hasMore = false;
+        } else if (nextCursor === groupCursor || seenCursors.has(nextCursor)) {
+          throw new AnnouncementCursorError({
+            chain: 'stellar',
+            cursor: safeContextValue(nextCursor),
+            reason: 'repeated',
+          });
+        } else {
+          seenCursors.add(nextCursor);
+          groupCursor = nextCursor;
+        }
       }
     }
   }
@@ -414,17 +550,26 @@ export async function* fetchAnnouncementsStream(
     throw new Error('toLedger and toTimestamp are mutually exclusive');
   }
 
-  const ledgerWindow = await getSorobanLedgerWindow(sorobanUrl, announcerContract, signal);
-  const latestLedger = ledgerWindow.latest ?? (await getLatestLedger(sorobanUrl, signal));
+  const transport: StellarTransportConfig = {
+    timeouts: resolveAnnouncementTimeouts(opts?.timeouts),
+    retry: resolveAnnouncementRetry(opts?.retry),
+    maxResponseBytes: resolveMaxResponseBytes(opts?.maxResponseBytes),
+    signal,
+  };
+  const { maxPages } = resolveAnnouncementBounds({ maxPages: opts?.maxPages });
+  const budget: StellarPageBudget = { pages: 0, fetched: 0, maxPages };
+
+  const ledgerWindow = await getSorobanLedgerWindow(sorobanUrl, announcerContract, transport);
+  const latestLedger = ledgerWindow.latest ?? (await getLatestLedger(sorobanUrl, transport));
   let startLedger =
     opts?.fromLedger ?? Math.max(ledgerWindow.oldest ?? 1, latestLedger ? latestLedger - 5000 : 1);
   let toLedger = opts?.toLedger ?? latestLedger;
 
   if (opts?.fromTimestamp) {
-    startLedger = await ledgerForTimestamp(deployment.horizonUrl, opts.fromTimestamp, signal);
+    startLedger = await ledgerForTimestamp(deployment.horizonUrl, opts.fromTimestamp, transport);
   }
   if (opts?.toTimestamp) {
-    toLedger = await ledgerForTimestamp(deployment.horizonUrl, opts.toTimestamp, signal);
+    toLedger = await ledgerForTimestamp(deployment.horizonUrl, opts.toTimestamp, transport);
   }
 
   if (!opts?.cursor && ledgerWindow.oldest !== undefined && startLedger < ledgerWindow.oldest) {
@@ -441,12 +586,12 @@ export async function* fetchAnnouncementsStream(
       return (async function* () {
         for await (const result of fetchAnnouncementsRange(
           sorobanUrl,
-          announcerContract,
           filterGroups,
           chunk.startLedger,
           chunk.endLedger,
           seen,
-          signal,
+          transport,
+          budget,
         )) {
           yield { item: result.announcement, key: result.ledger };
         }
@@ -458,107 +603,50 @@ export async function* fetchAnnouncementsStream(
   }
 
   // Sequential path (existing behavior for cursor or parallelism = 1)
-  let cursor = opts?.cursor;
   const seen = new Set<string>();
-  const singleFilterGroup = filterGroups.length === 1;
-
-  for (const filters of filterGroups) {
-    let hasMore = true;
-    let groupCursor = singleFilterGroup ? cursor : undefined;
-
-    while (hasMore) {
-      throwIfAborted(signal);
-
-      const params: Record<string, unknown> = {
-        filters,
-        pagination: groupCursor ? { limit: 1000, cursor: groupCursor } : { limit: 1000 },
-      };
-
-      if (!groupCursor) {
-        params.startLedger = startLedger;
-      }
-
-      const res = await fetch(sorobanUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 2,
-          method: 'getEvents',
-          params,
-        }),
-        signal,
-      });
-
-      const data = assertRpcEnvelope(await res.json(), sorobanUrl);
-      const errorMessage = rpcErrorMessage(data);
-      if (errorMessage) {
-        const range = parseLedgerRange(errorMessage);
-        if (range && !groupCursor && startLedger < range.oldest) {
-          throw new RetentionExceededError(startLedger, range.oldest);
-        }
-        // If we get a range error and we aren't exceeding retention, just break for this filter
-        // (This matches develop's original behavior where it breaks and moves to the next filter)
-        break;
-      }
-
-      const events = assertEventsResult(data, sorobanUrl) ?? [];
-
-      for (const event of events) {
-        throwIfAborted(signal);
-
-        assertEvent(event, sorobanUrl);
-        const ledger = eventLedger(event);
-        if (toLedger !== undefined && ledger !== undefined && ledger >= toLedger) {
-          hasMore = false;
-          continue;
-        }
-
-        const dedupeKey = String(event.id ?? `${event.txHash}:${JSON.stringify(event.topic)}`);
-        if (seen.has(dedupeKey)) continue;
-        seen.add(dedupeKey);
-
-        const ann = parseAnnouncementEvent(event, { endpoint: sorobanUrl });
-        if (ann) {
-          throwIfAborted(signal);
-          yield ann;
-        }
-      }
-
-      if (!hasMore || events.length < 1000) {
-        hasMore = false;
-      } else {
-        groupCursor = resultCursor(data);
-        if (!groupCursor) hasMore = false;
-      }
-    }
+  for await (const result of fetchAnnouncementsRange(
+    sorobanUrl,
+    filterGroups,
+    startLedger,
+    toLedger,
+    seen,
+    transport,
+    budget,
+    opts?.cursor,
+  )) {
+    yield result.announcement;
   }
 }
 
 async function getSorobanLedgerWindow(
   sorobanUrl: string,
   announcerContract: string,
-  signal?: AbortSignal,
+  transport: StellarTransportConfig,
 ): Promise<{ oldest?: number; latest?: number }> {
-  throwIfAborted(signal);
+  throwIfAborted(transport.signal);
 
-  const probeRes = await fetch(sorobanUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 0,
-      method: 'getEvents',
-      params: {
-        startLedger: 1,
-        filters: [{ type: 'contract', contractIds: [announcerContract] }],
-        pagination: { limit: 1 },
-      },
-    }),
-    signal,
-  });
+  const rawData = await requestStellarJson(
+    'getSorobanLedgerWindow',
+    sorobanUrl,
+    sorobanUrl,
+    transport,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'getEvents',
+        params: {
+          startLedger: 1,
+          filters: [{ type: 'contract', contractIds: [announcerContract] }],
+          pagination: { limit: 1 },
+        },
+      }),
+    },
+  );
 
-  const probeData = assertRpcEnvelope(await probeRes.json(), sorobanUrl);
+  const probeData = assertRpcEnvelope(rawData, sorobanUrl);
   const errorMessage = rpcErrorMessage(probeData);
   if (errorMessage) {
     return parseLedgerRange(errorMessage) ?? {};
@@ -568,17 +656,16 @@ async function getSorobanLedgerWindow(
 
 async function getLatestLedger(
   sorobanUrl: string,
-  signal?: AbortSignal,
+  transport: StellarTransportConfig,
 ): Promise<number | undefined> {
-  throwIfAborted(signal);
+  throwIfAborted(transport.signal);
 
-  const res = await fetch(sorobanUrl, {
+  const rawData = await requestStellarJson('getLatestLedger', sorobanUrl, sorobanUrl, transport, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLatestLedger' }),
-    signal,
   });
-  const data = assertRpcEnvelope(await res.json(), sorobanUrl);
+  const data = assertRpcEnvelope(rawData, sorobanUrl);
   if (data.error !== undefined) return undefined;
   const result = data.result;
   if (!result || typeof result !== 'object' || Array.isArray(result)) {
@@ -596,21 +683,34 @@ async function getLatestLedger(
 async function ledgerForTimestamp(
   horizonUrl: string,
   timestamp: Date,
-  signal?: AbortSignal,
+  transport: StellarTransportConfig,
 ): Promise<number> {
-  const latest = await horizonLedger(horizonUrl, 'latest', signal);
+  const targetMs = timestamp.getTime();
+  if (!Number.isFinite(targetMs)) {
+    throw new RangeError('timestamp must be a valid Date');
+  }
+
+  const latest = await horizonLedger(horizonUrl, 'latest', transport);
   let low = 1;
   let high = latest.sequence;
   let answer = latest.sequence + 1;
+  let steps = 0;
 
   while (low <= high) {
-    throwIfAborted(signal);
+    throwIfAborted(transport.signal);
+    if (++steps > MAX_LEDGER_SEARCH_STEPS) {
+      throw new HorizonResponseError(
+        horizonUrl,
+        'sequence',
+        `ledger search exceeded ${MAX_LEDGER_SEARCH_STEPS} iterations`,
+      );
+    }
 
     const mid = Math.floor((low + high) / 2);
-    const ledger = await horizonLedger(horizonUrl, mid, signal);
+    const ledger = await horizonLedger(horizonUrl, mid, transport);
     const closedAt = Date.parse(ledger.closed_at);
 
-    if (closedAt >= timestamp.getTime()) {
+    if (closedAt >= targetMs) {
       answer = ledger.sequence;
       high = mid - 1;
     } else {
@@ -621,23 +721,65 @@ async function ledgerForTimestamp(
   return answer;
 }
 
+function parseHorizonLedger(
+  rawData: unknown,
+  url: string,
+  sequence: number | 'latest',
+): { sequence: number; closed_at: string } {
+  if (!isRecord(rawData)) {
+    throw new HorizonResponseError(url, 'body', 'expected an object');
+  }
+
+  let record: unknown = rawData;
+  if (sequence === 'latest') {
+    const embedded = rawData._embedded;
+    if (!isRecord(embedded)) {
+      throw new HorizonResponseError(url, '_embedded', 'expected an object');
+    }
+    const records = embedded.records;
+    if (!Array.isArray(records) || records.length === 0) {
+      throw new HorizonResponseError(url, '_embedded.records', 'expected a non-empty array');
+    }
+    record = records[0];
+    if (!isRecord(record)) {
+      throw new HorizonResponseError(url, '_embedded.records[0]', 'expected an object');
+    }
+  }
+
+  const recordObj = record as Record<string, unknown>;
+  const ledgerSeq = recordObj.sequence;
+  if (
+    typeof ledgerSeq !== 'number' ||
+    !Number.isSafeInteger(ledgerSeq) ||
+    ledgerSeq < 0 ||
+    !Number.isSafeInteger(ledgerSeq + 1)
+  ) {
+    throw new HorizonResponseError(url, 'sequence', 'expected a safe non-negative integer');
+  }
+
+  const closedAt = recordObj.closed_at;
+  if (typeof closedAt !== 'string' || Number.isNaN(Date.parse(closedAt))) {
+    throw new HorizonResponseError(url, 'closed_at', 'expected a valid ISO timestamp string');
+  }
+
+  return { sequence: ledgerSeq, closed_at: closedAt };
+}
+
 async function horizonLedger(
   horizonUrl: string,
   sequence: number | 'latest',
-  signal?: AbortSignal,
+  transport: StellarTransportConfig,
 ): Promise<{ sequence: number; closed_at: string }> {
-  throwIfAborted(signal);
+  throwIfAborted(transport.signal);
 
+  const baseUrl = horizonUrl.replace(/\/$/, '');
   const path =
     sequence === 'latest'
       ? '/ledgers?order=desc&limit=1'
       : `/ledgers/${encodeURIComponent(sequence)}`;
-  const res = await fetch(`${horizonUrl}${path}`, { signal });
-  const data = await res.json();
-  if (sequence === 'latest') {
-    return data._embedded.records[0];
-  }
-  return data;
+  const url = `${baseUrl}${path}`;
+  const rawData = await requestStellarJson('horizonLedger', url, baseUrl, transport);
+  return parseHorizonLedger(rawData, url, sequence);
 }
 
 function buildFilterGroups(
@@ -667,10 +809,12 @@ function buildFilterGroups(
 function parseLedgerRange(message: string): { oldest: number; latest: number } | undefined {
   const match = message.match(/range:\s*(\d+)\s*-\s*(\d+)/);
   if (!match) return undefined;
-  return {
-    oldest: parseInt(match[1], 10),
-    latest: parseInt(match[2], 10),
-  };
+  const oldest = Number(match[1]);
+  const latest = Number(match[2]);
+  if (!Number.isSafeInteger(oldest) || !Number.isSafeInteger(latest) || oldest < 0 || latest < 0) {
+    return undefined;
+  }
+  return { oldest, latest };
 }
 
 /** @internal Exported for unit tests. */

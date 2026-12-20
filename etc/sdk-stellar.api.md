@@ -427,9 +427,14 @@ export interface FetchAnnouncementsOptions {
     fromTimestamp?: Date;
     includeV1?: boolean;
     includeV2?: boolean;
+    maxPages?: number;
+    maxResponseBytes?: number;
     parallelism?: number;
+    // Warning: (ae-forgotten-export) The symbol "AnnouncementRetryPolicy" needs to be exported by the entry point index.d.ts
+    retry?: AnnouncementRetryPolicy;
     signal?: AbortSignal;
     sorobanUrl?: string;
+    timeouts?: RequestTimeouts;
     toLedger?: number;
     toTimestamp?: Date;
     viewTagBuckets?: number[];
@@ -529,12 +534,14 @@ export interface HorizonClient {
 export interface HorizonClientConfig {
     fetchImpl?: typeof fetch;
     horizonUrl: string;
+    maxResponseBytes?: number;
     retry?: Partial<RetryPolicy>;
     timeouts?: RequestTimeouts;
 }
 
 // @public
 export interface HorizonRequestOptions {
+    maxResponseBytes?: number;
     retry?: Partial<RetryPolicy>;
     timeouts?: RequestTimeouts;
 }
@@ -711,6 +718,7 @@ export interface RpcClientConfig {
     fetchImpl?: typeof fetch;
     // (undocumented)
     healthCheckPath?: string;
+    maxResponseBytes?: number;
     // (undocumented)
     retry?: {
         maxRetries: number;
@@ -729,6 +737,7 @@ export interface RpcEndpoint {
 
 // @public
 export interface RpcRequestOptions {
+    maxResponseBytes?: number;
     timeouts?: RequestTimeouts;
     tracer?: Tracer;
 }

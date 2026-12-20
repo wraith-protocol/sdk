@@ -10,9 +10,13 @@ export class KeyVault {
     // (undocumented)
     get<T>(label: string): Promise<T | null>;
     // (undocumented)
+    getMetadata(): Promise<VaultMetadata | null>;
+    // (undocumented)
     lock(): Promise<void>;
     // (undocumented)
     put<T>(label: string, keys: T): Promise<void>;
+    // (undocumented)
+    rotate(currentPassphrase: string, options?: VaultRotationOptions): Promise<void>;
     // (undocumented)
     unlock(passphrase: string): Promise<void>;
 }
@@ -26,9 +30,13 @@ export interface KeyVaultOptions {
     // (undocumented)
     iterations?: number;
     // (undocumented)
+    kdfHash?: VaultKdfHash;
+    // (undocumented)
     lockOnBlur?: boolean;
     // (undocumented)
     lockOnVisibilityChange?: boolean;
+    // (undocumented)
+    rotateOnUnlock?: boolean;
 }
 
 // @public
@@ -53,6 +61,71 @@ export class UnsupportedCapabilityError extends WraithRuntimeError {
     // (undocumented)
     readonly remedy: string;
 }
+
+// @public (undocumented)
+export const VAULT_ENVELOPE_VERSION: 2;
+
+// @public (undocumented)
+export interface VaultCipherParams {
+    // (undocumented)
+    algorithm: 'AES-GCM';
+    // (undocumented)
+    ivLengthBytes: 12;
+    // (undocumented)
+    tagLengthBits: 128;
+}
+
+// @public (undocumented)
+export type VaultEnvelopeVersion = 1 | 2;
+
+// @public (undocumented)
+export type VaultKdfHash = 'SHA-256' | 'SHA-512';
+
+// @public (undocumented)
+export interface VaultKdfParams {
+    // (undocumented)
+    algorithm: 'PBKDF2';
+    // (undocumented)
+    hash: VaultKdfHash;
+    // (undocumented)
+    iterations: number;
+    // (undocumented)
+    keyLengthBits: 256;
+    // (undocumented)
+    salt: string;
+    // (undocumented)
+    saltEncoding: 'base64';
+}
+
+// @public (undocumented)
+export interface VaultMetadata {
+    // (undocumented)
+    authenticatedMetadata: boolean;
+    // (undocumented)
+    cipher: VaultCipherParams;
+    // (undocumented)
+    kdf: VaultKdfParams;
+    // (undocumented)
+    serialization: VaultSerializationFormat;
+    // (undocumented)
+    version: VaultEnvelopeVersion;
+}
+
+// @public (undocumented)
+export interface VaultRotationOptions {
+    // (undocumented)
+    iterations?: number;
+    // (undocumented)
+    kdfHash?: VaultKdfHash;
+    // (undocumented)
+    newPassphrase?: string;
+}
+
+// @public (undocumented)
+export type VaultSerializationFormat = 'json-v1';
+
+// @public
+export function zeroize(buffer: Uint8Array | ArrayBuffer | null | undefined): void;
 
 // (No @packageDocumentation comment for this package)
 
