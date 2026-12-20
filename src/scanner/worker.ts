@@ -24,13 +24,17 @@
  */
 
 import { isAbortError, getUnknownErrorMessage } from '../chains/errorUtils';
-import { runScannerWorker, ScannerWorkerInputError } from './worker-core';
+import { discoverScannerWorker, runScannerWorker, ScannerWorkerInputError } from './worker-core';
 import {
   SCANNER_WORKER_PROTOCOL_VERSION,
   getScannerWorkerProtocolVersion,
+  hasSpendingKeysInWorkerInput,
   isScannerWorkerRequest,
   isScannerWorkerRuntime,
+  type DiscoveredAnnouncement,
+  type ScannerWorkerDiscoveryInput,
   type ScannerWorkerFailure,
+  type ScannerWorkerInput,
   type ScannerWorkerProgress,
   type ScannerWorkerRequest,
   type ScannerWorkerResponse,
@@ -49,14 +53,20 @@ export {
   SCANNER_WORKER_PROTOCOL_VERSION,
   createScanAbortError,
   getScannerWorkerProtocolVersion,
+  hasSpendingKeysInWorkerInput,
   isScannerWorkerRequest,
   isScannerWorkerResponse,
   isScannerWorkerRuntime,
+  stripSpendingKeysFromWorkerInput,
 } from './worker-protocol';
 export type {
+  DiscoveredAnnouncement,
   ScannerWorkerChain,
+  ScannerWorkerCkbDiscoveryInput,
   ScannerWorkerCkbInput,
+  ScannerWorkerDiscoveryInput,
   ScannerWorkerEnvelope,
+  ScannerWorkerEvmDiscoveryInput,
   ScannerWorkerEvmInput,
   ScannerWorkerFailure,
   ScannerWorkerFailureCode,
@@ -64,7 +74,10 @@ export type {
   ScannerWorkerProgress,
   ScannerWorkerRequest,
   ScannerWorkerResponse,
+  ScannerWorkerSolanaDiscoveryInput,
   ScannerWorkerSolanaInput,
+  ScannerWorkerSpendFinalizationKeys,
+  ScannerWorkerStellarDiscoveryInput,
   ScannerWorkerStellarInput,
   ScannerWorkerScope,
 } from './worker-protocol';
@@ -72,8 +85,12 @@ export {
   DEFAULT_SCANNER_WORKER_PROGRESS_INTERVAL,
   SCANNER_WORKER_CHAIN_ORDER,
   ScannerWorkerInputError,
+  discoverScannerWorker,
+  finalizeDiscoveredMatch,
+  finalizeDiscoveredMatches,
   isScannerWorkerAbort,
   runScannerWorker,
+  validateScannerWorkerDiscoveryInput,
   validateScannerWorkerInput,
 } from './worker-core';
 export type { ScannerWorkerRunOptions } from './worker-core';
@@ -101,12 +118,20 @@ export interface ScannerWorkerHandler {
   dispose(): void;
   /** Number of scans currently running. */
   readonly activeCount: number;
+  /** Number of active scans currently retaining key material references. */
+  readonly retainedSecretCount: number;
 }
 
 const EXPOSED_HANDLER = Symbol.for('@wraith-protocol/sdk/scanner/worker#handler');
 
 interface ExposedScope extends ScannerWorkerScope {
   [EXPOSED_HANDLER]?: ScannerWorkerHandler;
+}
+
+interface ActiveJob {
+  controller: AbortController;
+  retainsSecret: boolean;
+  clearSecrets: () => void;
 }
 
 function requestIdOf(data: unknown): string {
@@ -120,6 +145,59 @@ function requestIdOf(data: unknown): string {
   return 'unknown';
 }
 
+function prepareClearableInput(input: ScannerWorkerInput | ScannerWorkerDiscoveryInput): {
+  workingInput: ScannerWorkerInput | ScannerWorkerDiscoveryInput;
+  clear: () => void;
+} {
+  const buffersToZero: Uint8Array[] = [];
+  const working: Record<string, Record<string, unknown> | undefined> = {};
+
+  if (input.evm) {
+    working.evm = { ...input.evm };
+  }
+  if (input.stellar) {
+    const viewingCopy =
+      input.stellar.viewingKey instanceof Uint8Array
+        ? new Uint8Array(input.stellar.viewingKey)
+        : input.stellar.viewingKey;
+    if (viewingCopy instanceof Uint8Array) buffersToZero.push(viewingCopy);
+    working.stellar = { ...input.stellar, viewingKey: viewingCopy };
+  }
+  if (input.solana) {
+    const viewingCopy =
+      input.solana.viewingKey instanceof Uint8Array
+        ? new Uint8Array(input.solana.viewingKey)
+        : input.solana.viewingKey;
+    if (viewingCopy instanceof Uint8Array) buffersToZero.push(viewingCopy);
+    working.solana = { ...input.solana, viewingKey: viewingCopy };
+  }
+  if (input.ckb) {
+    working.ckb = { ...input.ckb };
+  }
+
+  let cleared = false;
+  const clear = (): void => {
+    if (cleared) return;
+    cleared = true;
+    for (const buf of buffersToZero) buf.fill(0);
+    buffersToZero.length = 0;
+    for (const chain of Object.keys(working)) {
+      const entry = working[chain];
+      if (entry) {
+        if ('spendingKey' in entry) entry.spendingKey = undefined;
+        if ('spendingScalar' in entry) entry.spendingScalar = undefined;
+        if ('viewingKey' in entry) entry.viewingKey = undefined;
+      }
+      working[chain] = undefined;
+    }
+  };
+
+  return {
+    workingInput: working as ScannerWorkerInput | ScannerWorkerDiscoveryInput,
+    clear,
+  };
+}
+
 /**
  * Creates a protocol handler that writes responses to `scope`.
  *
@@ -127,11 +205,12 @@ function requestIdOf(data: unknown): string {
  * test double only has to provide `postMessage` and `message` event methods.
  */
 export function createScannerWorkerHandler(scope: ScannerWorkerScope): ScannerWorkerHandler {
-  const active = new Map<string, AbortController>();
+  const active = new Map<string, ActiveJob>();
   let disposed = false;
 
   type ResponseBody =
     | { type: 'progress'; requestId: string; progress: ScannerWorkerProgress }
+    | { type: 'discovered'; requestId: string; candidates: DiscoveredAnnouncement[] }
     | { type: 'result'; requestId: string; matches: MatchedAnnouncement[] }
     | { type: 'failure'; requestId: string; failure: ScannerWorkerFailure };
 
@@ -148,8 +227,20 @@ export function createScannerWorkerHandler(scope: ScannerWorkerScope): ScannerWo
     post({ type: 'failure', requestId, failure });
   };
 
+  const cancelJob = (requestId: string): void => {
+    const job = active.get(requestId);
+    if (!job) return;
+    job.controller.abort();
+    job.retainsSecret = false;
+    job.clearSecrets();
+  };
+
   const cancelAll = (): void => {
-    for (const controller of active.values()) controller.abort();
+    for (const job of active.values()) {
+      job.controller.abort();
+      job.retainsSecret = false;
+      job.clearSecrets();
+    }
     active.clear();
   };
 
@@ -159,7 +250,7 @@ export function createScannerWorkerHandler(scope: ScannerWorkerScope): ScannerWo
     if (typeof data !== 'object' || data === null) {
       fail('unknown', {
         code: 'invalid-message',
-        message: 'Worker message must be a start or cancel request with a requestId',
+        message: 'Worker message must be a discover, start, or cancel request with a requestId',
       });
       return;
     }
@@ -176,7 +267,7 @@ export function createScannerWorkerHandler(scope: ScannerWorkerScope): ScannerWo
     if (!isScannerWorkerRequest(data)) {
       fail(requestIdOf(data), {
         code: 'invalid-message',
-        message: 'Worker message must be a start or cancel request with a requestId',
+        message: 'Worker message must be a discover, start, or cancel request with a requestId',
       });
       return;
     }
@@ -184,26 +275,54 @@ export function createScannerWorkerHandler(scope: ScannerWorkerScope): ScannerWo
     const { requestId } = data;
 
     if (data.type === 'cancel') {
-      active.get(requestId)?.abort();
+      cancelJob(requestId);
       return;
     }
 
-    active.get(requestId)?.abort();
+    if (
+      data.type === 'start' &&
+      hasSpendingKeysInWorkerInput(data.input) &&
+      data.allowSpendingKeyTransfer !== true
+    ) {
+      fail(requestId, {
+        code: 'invalid-input',
+        message:
+          'Spending-material transfer to the worker requires explicit allowSpendingKeyTransfer: true opt-in; use view-only discovery instead',
+      });
+      return;
+    }
+
+    cancelJob(requestId);
 
     const controller = new AbortController();
-    active.set(requestId, controller);
+    const { workingInput, clear } = prepareClearableInput(data.input);
+    const retainsSecret = data.type === 'start' && hasSpendingKeysInWorkerInput(data.input);
+    const job: ActiveJob = { controller, retainsSecret, clearSecrets: clear };
+    active.set(requestId, job);
 
     try {
-      const matches = await runScannerWorker(data.input, {
-        signal: controller.signal,
-        onProgress: (progress) => {
-          if (!controller.signal.aborted) {
-            post({ type: 'progress', requestId, progress });
-          }
-        },
-      });
-      if (!controller.signal.aborted) {
-        post({ type: 'result', requestId, matches });
+      const onProgress = (progress: ScannerWorkerProgress): void => {
+        if (!controller.signal.aborted) {
+          post({ type: 'progress', requestId, progress });
+        }
+      };
+
+      if (data.type === 'discover') {
+        const candidates = await discoverScannerWorker(
+          workingInput as ScannerWorkerDiscoveryInput,
+          { signal: controller.signal, onProgress },
+        );
+        if (!controller.signal.aborted) {
+          post({ type: 'discovered', requestId, candidates });
+        }
+      } else {
+        const matches = await runScannerWorker(workingInput as ScannerWorkerInput, {
+          signal: controller.signal,
+          onProgress,
+        });
+        if (!controller.signal.aborted) {
+          post({ type: 'result', requestId, matches });
+        }
       }
     } catch (error) {
       if (controller.signal.aborted || isAbortError(error)) {
@@ -217,7 +336,9 @@ export function createScannerWorkerHandler(scope: ScannerWorkerScope): ScannerWo
         });
       }
     } finally {
-      if (active.get(requestId) === controller) active.delete(requestId);
+      job.retainsSecret = false;
+      job.clearSecrets();
+      if (active.get(requestId) === job) active.delete(requestId);
     }
   };
 
@@ -232,6 +353,13 @@ export function createScannerWorkerHandler(scope: ScannerWorkerScope): ScannerWo
     },
     get activeCount() {
       return active.size;
+    },
+    get retainedSecretCount() {
+      let count = 0;
+      for (const job of active.values()) {
+        if (job.retainsSecret) count += 1;
+      }
+      return count;
     },
   };
 

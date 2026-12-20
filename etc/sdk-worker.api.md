@@ -29,6 +29,34 @@ export function createScannerWorkerHandler(scope: ScannerWorkerScope): ScannerWo
 export const DEFAULT_SCANNER_WORKER_PROGRESS_INTERVAL = 256;
 
 // @public
+export type DiscoveredAnnouncement = {
+    chain: 'evm';
+    timestamp: number;
+    seq: number;
+    announcement: EvmAnnouncement;
+} | {
+    chain: 'stellar';
+    timestamp: number;
+    seq: number;
+    announcement: StellarAnnouncement;
+    stealthPubKeyBytes: Uint8Array;
+} | {
+    chain: 'solana';
+    timestamp: number;
+    seq: number;
+    announcement: SolanaAnnouncement;
+    stealthPubKeyBytes: Uint8Array;
+} | {
+    chain: 'ckb';
+    timestamp: number;
+    seq: number;
+    announcement: CkbStealthCell;
+};
+
+// @public
+export function discoverScannerWorker(input: ScannerWorkerDiscoveryInput, options?: ScannerWorkerRunOptions): Promise<DiscoveredAnnouncement[]>;
+
+// @public
 export interface EvmAnnouncement {
     // (undocumented)
     caller: EvmHexString;
@@ -49,7 +77,16 @@ export type EvmHexString = `0x${string}`;
 export function exposeScannerWorker(scope: ScannerWorkerScope): ScannerWorkerHandler;
 
 // @public
+export function finalizeDiscoveredMatch(candidate: DiscoveredAnnouncement, keys: ScannerWorkerSpendFinalizationKeys): MatchedAnnouncement;
+
+// @public
+export function finalizeDiscoveredMatches(candidates: readonly DiscoveredAnnouncement[], keys: ScannerWorkerSpendFinalizationKeys): MatchedAnnouncement[];
+
+// @public
 export function getScannerWorkerProtocolVersion(value: unknown): number | undefined;
+
+// @public
+export function hasSpendingKeysInWorkerInput(input: unknown): boolean;
 
 // @public
 export function isScannerWorkerAbort(error: unknown): boolean;
@@ -105,11 +142,27 @@ export const SCANNER_WORKER_PROTOCOL_VERSION = 1;
 export type ScannerWorkerChain = 'evm' | 'stellar' | 'solana' | 'ckb';
 
 // @public
-export interface ScannerWorkerCkbInput {
+export interface ScannerWorkerCkbDiscoveryInput {
     cells: CkbStealthCell[];
-    spendingKey: CkbHexString;
     spendingPubKey: CkbHexString;
     viewingKey: CkbHexString;
+}
+
+// @public
+export interface ScannerWorkerCkbInput extends ScannerWorkerCkbDiscoveryInput {
+    spendingKey: CkbHexString;
+}
+
+// @public
+export interface ScannerWorkerDiscoveryInput {
+    // (undocumented)
+    ckb?: ScannerWorkerCkbDiscoveryInput;
+    // (undocumented)
+    evm?: ScannerWorkerEvmDiscoveryInput;
+    // (undocumented)
+    solana?: ScannerWorkerSolanaDiscoveryInput;
+    // (undocumented)
+    stellar?: ScannerWorkerStellarDiscoveryInput;
 }
 
 // @public
@@ -119,11 +172,15 @@ export interface ScannerWorkerEnvelope {
 }
 
 // @public
-export interface ScannerWorkerEvmInput {
+export interface ScannerWorkerEvmDiscoveryInput {
     announcements: EvmAnnouncement[];
-    spendingKey: EvmHexString;
     spendingPubKey: EvmHexString;
     viewingKey: EvmHexString;
+}
+
+// @public
+export interface ScannerWorkerEvmInput extends ScannerWorkerEvmDiscoveryInput {
+    spendingKey: EvmHexString;
 }
 
 // @public
@@ -142,6 +199,7 @@ export interface ScannerWorkerHandler {
     cancelAll(): void;
     dispose(): void;
     handleMessage(data: unknown): Promise<void>;
+    readonly retainedSecretCount: number;
 }
 
 // @public
@@ -171,8 +229,12 @@ export interface ScannerWorkerProgress {
 
 // @public
 export type ScannerWorkerRequest = (ScannerWorkerEnvelope & {
+    type: 'discover';
+    input: ScannerWorkerDiscoveryInput;
+}) | (ScannerWorkerEnvelope & {
     type: 'start';
     input: ScannerWorkerInput;
+    allowSpendingKeyTransfer?: boolean;
 }) | (ScannerWorkerEnvelope & {
     type: 'cancel';
 });
@@ -181,6 +243,9 @@ export type ScannerWorkerRequest = (ScannerWorkerEnvelope & {
 export type ScannerWorkerResponse = (ScannerWorkerEnvelope & {
     type: 'progress';
     progress: ScannerWorkerProgress;
+}) | (ScannerWorkerEnvelope & {
+    type: 'discovered';
+    candidates: DiscoveredAnnouncement[];
 }) | (ScannerWorkerEnvelope & {
     type: 'result';
     matches: MatchedAnnouncement[];
@@ -207,19 +272,53 @@ export interface ScannerWorkerScope {
 }
 
 // @public
-export interface ScannerWorkerSolanaInput {
+export interface ScannerWorkerSolanaDiscoveryInput {
     announcements: SolanaAnnouncement[];
     spendingPubKey: Uint8Array;
-    spendingScalar: bigint;
     viewingKey: Uint8Array;
 }
 
 // @public
-export interface ScannerWorkerStellarInput {
+export interface ScannerWorkerSolanaInput extends ScannerWorkerSolanaDiscoveryInput {
+    spendingScalar: bigint;
+}
+
+// @public
+export interface ScannerWorkerSpendFinalizationKeys {
+    // (undocumented)
+    ckb?: {
+        viewingKey: CkbHexString;
+        spendingKey: CkbHexString;
+    };
+    // (undocumented)
+    evm?: {
+        viewingKey: EvmHexString;
+        spendingKey: EvmHexString;
+    };
+    // (undocumented)
+    solana?: {
+        viewingKey: Uint8Array;
+        spendingScalar: bigint;
+        spendingPubKey?: Uint8Array;
+    };
+    // (undocumented)
+    stellar?: {
+        viewingKey: Uint8Array;
+        spendingScalar: bigint;
+        spendingPubKey?: Uint8Array;
+    };
+}
+
+// @public
+export interface ScannerWorkerStellarDiscoveryInput {
     announcements: StellarAnnouncement[];
     spendingPubKey: Uint8Array;
-    spendingScalar: bigint;
     viewingKey: Uint8Array;
+}
+
+// @public
+export interface ScannerWorkerStellarInput extends ScannerWorkerStellarDiscoveryInput {
+    spendingScalar: bigint;
 }
 
 // @public
@@ -245,14 +344,20 @@ export interface StellarAnnouncement {
 }
 
 // @public
+export function stripSpendingKeysFromWorkerInput(input: ScannerWorkerInput | ScannerWorkerDiscoveryInput): ScannerWorkerDiscoveryInput;
+
+// @public
+export function validateScannerWorkerDiscoveryInput(input: unknown): ScannerWorkerFailure | null;
+
+// @public
 export function validateScannerWorkerInput(input: unknown): ScannerWorkerFailure | null;
 
 // Warnings were encountered during analysis:
 //
-// dist/unified-BL7h5iCa.d.ts:179:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_2" needs to be exported by the entry point worker.d.ts
-// dist/unified-BL7h5iCa.d.ts:184:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement$1" needs to be exported by the entry point worker.d.ts
-// dist/unified-BL7h5iCa.d.ts:189:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_3" needs to be exported by the entry point worker.d.ts
-// dist/unified-BL7h5iCa.d.ts:194:5 - (ae-forgotten-export) The symbol "MatchedStealthCell" needs to be exported by the entry point worker.d.ts
+// dist/unified-BDZslc3q.d.ts:179:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_2" needs to be exported by the entry point worker.d.ts
+// dist/unified-BDZslc3q.d.ts:184:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement$1" needs to be exported by the entry point worker.d.ts
+// dist/unified-BDZslc3q.d.ts:189:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_3" needs to be exported by the entry point worker.d.ts
+// dist/unified-BDZslc3q.d.ts:194:5 - (ae-forgotten-export) The symbol "MatchedStealthCell" needs to be exported by the entry point worker.d.ts
 
 // (No @packageDocumentation comment for this package)
 

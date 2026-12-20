@@ -76,10 +76,19 @@ export type {
   WorkerScanOptions,
   ScannerWorkerEndpoint,
 } from './scanner/worker-client';
+export { finalizeDiscoveredMatch, finalizeDiscoveredMatches } from './scanner/worker-core';
+export {
+  hasSpendingKeysInWorkerInput,
+  stripSpendingKeysFromWorkerInput,
+} from './scanner/worker-protocol';
 export type {
+  DiscoveredAnnouncement,
   ScannerWorkerChain,
+  ScannerWorkerCkbDiscoveryInput,
   ScannerWorkerCkbInput,
+  ScannerWorkerDiscoveryInput,
   ScannerWorkerEnvelope,
+  ScannerWorkerEvmDiscoveryInput,
   ScannerWorkerEvmInput,
   ScannerWorkerFailure,
   ScannerWorkerFailureCode,
@@ -87,7 +96,10 @@ export type {
   ScannerWorkerProgress,
   ScannerWorkerRequest,
   ScannerWorkerResponse,
+  ScannerWorkerSolanaDiscoveryInput,
   ScannerWorkerSolanaInput,
+  ScannerWorkerSpendFinalizationKeys,
+  ScannerWorkerStellarDiscoveryInput,
   ScannerWorkerStellarInput,
 } from './scanner/worker-protocol';
 export { getUnknownErrorMessage, isAbortError } from './chains/errorUtils';

@@ -264,6 +264,31 @@ export interface DeriveStealthKeysOptions {
 }
 
 // @public
+export type DiscoveredAnnouncement = {
+    chain: 'evm';
+    timestamp: number;
+    seq: number;
+    announcement: Announcement;
+} | {
+    chain: 'stellar';
+    timestamp: number;
+    seq: number;
+    announcement: Announcement$1;
+    stealthPubKeyBytes: Uint8Array;
+} | {
+    chain: 'solana';
+    timestamp: number;
+    seq: number;
+    announcement: Announcement_2;
+    stealthPubKeyBytes: Uint8Array;
+} | {
+    chain: 'ckb';
+    timestamp: number;
+    seq: number;
+    announcement: StealthCell;
+};
+
+// @public
 export const DOMAIN_AUTH_MAGIC = "WRAITH-DOMAIN-SIG-V1";
 
 // @public (undocumented)
@@ -291,8 +316,6 @@ export function encodeLengthPrefixedFields(fields: Uint8Array[]): Uint8Array;
 
 // @public (undocumented)
 export interface EvmChainInput {
-    // Warning: (ae-forgotten-export) The symbol "Announcement" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     source: AsyncIterable<Announcement>;
     // (undocumented)
@@ -318,6 +341,12 @@ export interface EvmScanInput {
 
 // @public
 export type EvmWalletAdapter = BaseWalletAdapter<'evm', HexString_2>;
+
+// @public
+export function finalizeDiscoveredMatch(candidate: DiscoveredAnnouncement, keys: ScannerWorkerSpendFinalizationKeys): MatchedAnnouncement;
+
+// @public
+export function finalizeDiscoveredMatches(candidates: readonly DiscoveredAnnouncement[], keys: ScannerWorkerSpendFinalizationKeys): MatchedAnnouncement[];
 
 // @public
 export class FreighterWalletAdapter implements StellarWalletAdapter {
@@ -377,6 +406,9 @@ export function getTracer(): Tracer;
 
 // @public
 export function getUnknownErrorMessage(err: unknown): string;
+
+// @public
+export function hasSpendingKeysInWorkerInput(input: unknown): boolean;
 
 // @public
 export class HorizonResponseError extends WraithNetworkError {
@@ -695,11 +727,27 @@ export interface ScanInput {
 export type ScannerWorkerChain = 'evm' | 'stellar' | 'solana' | 'ckb';
 
 // @public
-export interface ScannerWorkerCkbInput {
+export interface ScannerWorkerCkbDiscoveryInput {
     cells: StealthCell[];
-    spendingKey: HexString;
     spendingPubKey: HexString;
     viewingKey: HexString;
+}
+
+// @public
+export interface ScannerWorkerCkbInput extends ScannerWorkerCkbDiscoveryInput {
+    spendingKey: HexString;
+}
+
+// @public
+export interface ScannerWorkerDiscoveryInput {
+    // (undocumented)
+    ckb?: ScannerWorkerCkbDiscoveryInput;
+    // (undocumented)
+    evm?: ScannerWorkerEvmDiscoveryInput;
+    // (undocumented)
+    solana?: ScannerWorkerSolanaDiscoveryInput;
+    // (undocumented)
+    stellar?: ScannerWorkerStellarDiscoveryInput;
 }
 
 // @public
@@ -730,11 +778,15 @@ export class ScannerWorkerError extends Error {
 }
 
 // @public
-export interface ScannerWorkerEvmInput {
+export interface ScannerWorkerEvmDiscoveryInput {
     announcements: Announcement[];
-    spendingKey: HexString_2;
     spendingPubKey: HexString_2;
     viewingKey: HexString_2;
+}
+
+// @public
+export interface ScannerWorkerEvmInput extends ScannerWorkerEvmDiscoveryInput {
+    spendingKey: HexString_2;
 }
 
 // @public
@@ -768,8 +820,12 @@ export interface ScannerWorkerProgress {
 
 // @public
 export type ScannerWorkerRequest = (ScannerWorkerEnvelope & {
+    type: 'discover';
+    input: ScannerWorkerDiscoveryInput;
+}) | (ScannerWorkerEnvelope & {
     type: 'start';
     input: ScannerWorkerInput;
+    allowSpendingKeyTransfer?: boolean;
 }) | (ScannerWorkerEnvelope & {
     type: 'cancel';
 });
@@ -779,6 +835,9 @@ export type ScannerWorkerResponse = (ScannerWorkerEnvelope & {
     type: 'progress';
     progress: ScannerWorkerProgress;
 }) | (ScannerWorkerEnvelope & {
+    type: 'discovered';
+    candidates: DiscoveredAnnouncement[];
+}) | (ScannerWorkerEnvelope & {
     type: 'result';
     matches: MatchedAnnouncement[];
 }) | (ScannerWorkerEnvelope & {
@@ -787,21 +846,53 @@ export type ScannerWorkerResponse = (ScannerWorkerEnvelope & {
 });
 
 // @public
-export interface ScannerWorkerSolanaInput {
-    // Warning: (ae-forgotten-export) The symbol "Announcement_2" needs to be exported by the entry point index.d.ts
+export interface ScannerWorkerSolanaDiscoveryInput {
     announcements: Announcement_2[];
     spendingPubKey: Uint8Array;
-    spendingScalar: bigint;
     viewingKey: Uint8Array;
 }
 
 // @public
-export interface ScannerWorkerStellarInput {
-    // Warning: (ae-forgotten-export) The symbol "Announcement$1" needs to be exported by the entry point index.d.ts
+export interface ScannerWorkerSolanaInput extends ScannerWorkerSolanaDiscoveryInput {
+    spendingScalar: bigint;
+}
+
+// @public
+export interface ScannerWorkerSpendFinalizationKeys {
+    // (undocumented)
+    ckb?: {
+        viewingKey: HexString;
+        spendingKey: HexString;
+    };
+    // (undocumented)
+    evm?: {
+        viewingKey: HexString_2;
+        spendingKey: HexString_2;
+    };
+    // (undocumented)
+    solana?: {
+        viewingKey: Uint8Array;
+        spendingScalar: bigint;
+        spendingPubKey?: Uint8Array;
+    };
+    // (undocumented)
+    stellar?: {
+        viewingKey: Uint8Array;
+        spendingScalar: bigint;
+        spendingPubKey?: Uint8Array;
+    };
+}
+
+// @public
+export interface ScannerWorkerStellarDiscoveryInput {
     announcements: Announcement$1[];
     spendingPubKey: Uint8Array;
-    spendingScalar: bigint;
     viewingKey: Uint8Array;
+}
+
+// @public
+export interface ScannerWorkerStellarInput extends ScannerWorkerStellarDiscoveryInput {
+    spendingScalar: bigint;
 }
 
 // @public (undocumented)
@@ -937,6 +1028,9 @@ export interface StellarScanInput {
 
 // @public
 export type StellarWalletAdapter = BaseWalletAdapter<'stellar', Uint8Array>;
+
+// @public
+export function stripSpendingKeysFromWorkerInput(input: ScannerWorkerInput | ScannerWorkerDiscoveryInput): ScannerWorkerDiscoveryInput;
 
 // @public
 export type SupportedChain = 'evm' | 'stellar' | 'solana' | 'ckb';
@@ -1161,8 +1255,10 @@ export function withSpan<T>(name: string, attributes: Record<string, string | nu
 // @public
 export interface WorkerScanner {
     cancel(requestId: string): void;
+    discover(input: ScannerWorkerDiscoveryInput, options?: Omit<WorkerScanOptions, 'allowSpendingKeyTransfer'>): Promise<DiscoveredAnnouncement[]>;
     dispose(): void;
     readonly pendingCount: number;
+    readonly retainedSecretCount: number;
     scan(input: ScannerWorkerInput, options?: WorkerScanOptions): Promise<MatchedAnnouncement[]>;
 }
 
@@ -1173,6 +1269,7 @@ export interface WorkerScannerOptions {
 
 // @public
 export interface WorkerScanOptions {
+    allowSpendingKeyTransfer?: boolean;
     onProgress?: (progress: ScannerWorkerProgress) => void;
     signal?: AbortSignal;
 }
@@ -1228,10 +1325,13 @@ export abstract class WraithWalletError extends WraithError {
 
 // Warnings were encountered during analysis:
 //
-// dist/unified-BL7h5iCa.d.ts:179:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_2" needs to be exported by the entry point index.d.ts
-// dist/unified-BL7h5iCa.d.ts:184:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement$1" needs to be exported by the entry point index.d.ts
-// dist/unified-BL7h5iCa.d.ts:189:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_3" needs to be exported by the entry point index.d.ts
-// dist/unified-BL7h5iCa.d.ts:194:5 - (ae-forgotten-export) The symbol "MatchedStealthCell" needs to be exported by the entry point index.d.ts
+// dist/unified-BDZslc3q.d.ts:179:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_2" needs to be exported by the entry point index.d.ts
+// dist/unified-BDZslc3q.d.ts:184:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement$1" needs to be exported by the entry point index.d.ts
+// dist/unified-BDZslc3q.d.ts:189:5 - (ae-forgotten-export) The symbol "MatchedAnnouncement_3" needs to be exported by the entry point index.d.ts
+// dist/unified-BDZslc3q.d.ts:194:5 - (ae-forgotten-export) The symbol "MatchedStealthCell" needs to be exported by the entry point index.d.ts
+// dist/worker-core-CXsS7Ak8.d.ts:131:5 - (ae-forgotten-export) The symbol "Announcement" needs to be exported by the entry point index.d.ts
+// dist/worker-core-CXsS7Ak8.d.ts:136:5 - (ae-forgotten-export) The symbol "Announcement$1" needs to be exported by the entry point index.d.ts
+// dist/worker-core-CXsS7Ak8.d.ts:142:5 - (ae-forgotten-export) The symbol "Announcement_2" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 
