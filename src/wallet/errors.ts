@@ -154,6 +154,10 @@ export function withNormalizedWalletErrors(adapter: WalletAdapter): WalletAdapte
   if (typeof adapter.getNetwork === 'function') {
     wrapped.getNetwork = () => normalized(() => adapter.getNetwork!());
   }
+  if (typeof adapter.getSessionIdentity === 'function') {
+    wrapped.getSessionIdentity = () =>
+      normalized(() => Promise.resolve(adapter.getSessionIdentity!()));
+  }
   return wrapped;
 }
 

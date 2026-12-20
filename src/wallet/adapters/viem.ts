@@ -1,11 +1,13 @@
 import type { HexString } from '../../chains/evm/types';
 import { WalletRequestFailedError, WalletUnavailableError } from '../../errors';
-import type { EvmWalletAdapter } from '../adapter';
+import type { EvmWalletAdapter, WalletSessionIdentity } from '../adapter';
 import { normalizeWalletError } from '../errors';
 import { toEvmNetwork } from '../network';
 
 /** Structural subset of a viem WalletClient; viem is not imported at runtime. */
 export interface ViemWalletClient {
+  /** Optional backing transport/provider instance for provider-swap detection. */
+  transport?: object;
   account?: { address: string } | null;
   getAddresses?: () => Promise<readonly string[]>;
   /** Used by `getNetwork()`; every viem WalletClient provides it. */
@@ -65,6 +67,11 @@ export class ViemWalletAdapter implements EvmWalletAdapter {
       });
     }
     return network;
+  }
+
+  /** Returns the backing transport/client object reference for session-swap detection. */
+  getSessionIdentity(): WalletSessionIdentity {
+    return this.client.transport ?? this.client;
   }
 }
 
