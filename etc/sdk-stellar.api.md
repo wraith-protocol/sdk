@@ -10,6 +10,7 @@ import { Horizon } from '@stellar/stellar-sdk';
 import { Keypair } from '@stellar/stellar-sdk';
 import { Memo } from '@stellar/stellar-sdk';
 import { Operation } from '@stellar/stellar-sdk';
+import { rpc } from '@stellar/stellar-sdk';
 import * as _stellar_stellar_sdk from '@stellar/stellar-sdk';
 import { Transaction } from '@stellar/stellar-sdk';
 import { TransactionBuilder } from '@stellar/stellar-sdk';
@@ -206,6 +207,26 @@ export interface BuildPathStealthPaymentOptions {
     sequence: string;
 }
 
+// @public
+export interface BuildRegisterSubdomainOptions extends StellarNameTransactionOptions {
+    label: string;
+    metaAddress: string | Uint8Array;
+    owner: string;
+    parent: string;
+}
+
+// @public
+export function buildRegisterSubdomainTransaction(options: BuildRegisterSubdomainOptions): BuiltStellarNameTransaction;
+
+// @public
+export interface BuildReleaseNameOptions extends StellarNameTransactionOptions {
+    name: string;
+    owner: string;
+}
+
+// @public
+export function buildReleaseNameTransaction(options: BuildReleaseNameOptions): BuiltStellarNameTransaction;
+
 // @public (undocumented)
 export interface BuildResult {
     paymentCount: number;
@@ -254,6 +275,16 @@ export interface BuildStellarSwapAndStealthOptions {
 }
 
 // @public
+export interface BuildUpdateNameOptions extends StellarNameTransactionOptions {
+    name: string;
+    newMetaAddress: string | Uint8Array;
+    owner: string;
+}
+
+// @public
+export function buildUpdateNameTransaction(options: BuildUpdateNameOptions): BuiltStellarNameTransaction;
+
+// @public
 export function buildV1AnnouncerEventFilter(contractId: string): SorobanEventFilter;
 
 // @public
@@ -279,6 +310,15 @@ export interface BuildWithdrawCustomAssetOptions {
     stealthAddress: string;
     timeBounds?: StellarTimeBounds;
     timeoutSeconds?: number;
+}
+
+// @public
+export interface BuiltStellarNameTransaction {
+    contractId: string;
+    name: string;
+    networkPassphrase: string;
+    rpcUrl: string;
+    transaction: Transaction;
 }
 
 // @public
@@ -739,6 +779,13 @@ export function signStellarTransaction(transactionHash: Uint8Array, stealthScala
 export function signWithScalar(message: Uint8Array, scalar: bigint, publicKey: Uint8Array): Uint8Array;
 
 // @public
+export function simulateStellarNameTransaction(input: Transaction | BuiltStellarNameTransaction, options?: {
+    rpcUrl?: string;
+    signal?: AbortSignal;
+    name?: string;
+}): Promise<rpc.Api.SimulateTransactionResponse>;
+
+// @public
 export interface SorobanEventFilter {
     // (undocumented)
     contractIds: string[];
@@ -801,6 +848,51 @@ export interface StealthPaymentConfig {
 export const STELLAR_MAX_OPERATIONS = 100;
 
 // @public
+export const STELLAR_NAME_CONTRACT_RULES: {
+    readonly minLabelLength: 3;
+    readonly maxNameLength: 32;
+    readonly maxSubdomainDepth: 1;
+};
+
+// @public
+export const STELLAR_NAME_ERROR_CODES: {
+    readonly NameTaken: 1;
+    readonly NameTooShort: 2;
+    readonly NameTooLong: 3;
+    readonly InvalidNameCharacter: 4;
+    readonly InvalidMetaAddress: 5;
+    readonly NameNotFound: 6;
+    readonly NotOwner: 7;
+    readonly SignatureExpired: 8;
+    readonly SignatureReplay: 9;
+    readonly InvalidSigner: 10;
+    readonly NotGuardian: 11;
+    readonly NoProposal: 12;
+    readonly ProposalAlreadyExists: 13;
+    readonly AlreadyApproved: 14;
+    readonly DelayNotElapsed: 15;
+    readonly ThresholdNotMet: 16;
+    readonly TooManyGuardians: 17;
+    readonly InvalidThreshold: 18;
+    readonly InvalidExtendLedger: 19;
+    readonly ParentNotFound: 20;
+    readonly MultisigNotInitialized: 21;
+    readonly MultisigAlreadyInitialized: 22;
+    readonly NotSigner: 23;
+    readonly RotationAlreadyPending: 24;
+    readonly NoPendingRotation: 25;
+    readonly AlreadyApprovedRotation: 26;
+    readonly QuorumNotMet: 27;
+    readonly TimelockNotElapsed: 28;
+    readonly NameTooDeep: 29;
+    readonly BulkLimitExceeded: 30;
+    readonly PremiumAuctionRequired: 31;
+    readonly Paused: 32;
+    readonly AuctionsNotInitialized: 1600;
+    readonly AuctionInProgress: 1601;
+};
+
+// @public
 export class StellarBatchBuilder {
     constructor(config: BatchConfig);
     addPayment(payment: StealthPaymentConfig): this;
@@ -822,6 +914,24 @@ export interface StellarChainDeployment {
     network: string;
     networkPassphrase: string;
     sorobanUrl: string;
+}
+
+// Warning: (ae-internal-missing-underscore) The name "stellarNameErrorFromCode" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function stellarNameErrorFromCode(code: number, name: string, detail?: string): Error;
+
+// @public
+export interface StellarNameTransactionOptions {
+    chain?: string;
+    contractId?: string;
+    fee?: string;
+    networkPassphrase?: string;
+    rpcUrl?: string;
+    sequence: string;
+    source: string;
+    timeBounds?: StellarTimeBounds;
+    timeoutSeconds?: number;
 }
 
 // @public
