@@ -14,7 +14,7 @@ import type { MatchedAnnouncement } from './unified';
  * that is not backward compatible. A worker and its host must agree on this
  * value before exchanging scan requests.
  */
-export const SCANNER_WORKER_PROTOCOL_VERSION = 1;
+export const SCANNER_WORKER_PROTOCOL_VERSION = 2;
 
 /**
  * Chain identifiers accepted by the worker scanner.
@@ -22,10 +22,11 @@ export const SCANNER_WORKER_PROTOCOL_VERSION = 1;
 export type ScannerWorkerChain = 'evm' | 'stellar' | 'solana' | 'ckb';
 
 /**
- * EVM scan input sent to the worker.
+ * View-only EVM scan input sent to the worker.
  *
  * Every field is structured-clone compatible: announcements and hex strings
  * cross the worker boundary as plain data, never as executable code.
+ * Spending keys are omitted so discovery never transfers spending authority.
  */
 export interface ScannerWorkerEvmInput {
   /** Raw ERC-5564 announcements to scan. */
@@ -34,12 +35,10 @@ export interface ScannerWorkerEvmInput {
   viewingKey: EvmHexString;
   /** Recipient's 33-byte compressed spending public key, hex encoded. */
   spendingPubKey: EvmHexString;
-  /** Recipient's 32-byte spending private key, hex encoded. */
-  spendingKey: EvmHexString;
 }
 
 /**
- * Stellar scan input sent to the worker.
+ * View-only Stellar scan input sent to the worker.
  */
 export interface ScannerWorkerStellarInput {
   /** Raw Stellar announcements to scan. */
@@ -48,12 +47,10 @@ export interface ScannerWorkerStellarInput {
   viewingKey: Uint8Array;
   /** Recipient's 32-byte spending public key. */
   spendingPubKey: Uint8Array;
-  /** Recipient's private spending scalar. */
-  spendingScalar: bigint;
 }
 
 /**
- * Solana scan input sent to the worker.
+ * View-only Solana scan input sent to the worker.
  */
 export interface ScannerWorkerSolanaInput {
   /** Raw Solana announcements to scan. */
@@ -62,12 +59,10 @@ export interface ScannerWorkerSolanaInput {
   viewingKey: Uint8Array;
   /** Recipient's 32-byte spending public key. */
   spendingPubKey: Uint8Array;
-  /** Recipient's private spending scalar. */
-  spendingScalar: bigint;
 }
 
 /**
- * CKB scan input sent to the worker.
+ * View-only CKB scan input sent to the worker.
  */
 export interface ScannerWorkerCkbInput {
   /** Raw CKB stealth cells to scan. */
@@ -76,12 +71,10 @@ export interface ScannerWorkerCkbInput {
   viewingKey: CkbHexString;
   /** Recipient's 33-byte compressed spending public key, hex encoded. */
   spendingPubKey: CkbHexString;
-  /** Recipient's 32-byte spending private key, hex encoded. */
-  spendingKey: CkbHexString;
 }
 
 /**
- * Structured-clone compatible scan input for the worker scanner.
+ * Structured-clone compatible view-only scan input for the worker scanner.
  *
  * Unlike {@link import('./unified').ScanAllInput}, every source is an array
  * rather than an async iterable, so the value can cross a `postMessage`
@@ -93,6 +86,114 @@ export interface ScannerWorkerInput {
   solana?: ScannerWorkerSolanaInput;
   ckb?: ScannerWorkerCkbInput;
 }
+
+/**
+ * Documented worker operations that explicitly opt into transferring spending
+ * material across the worker boundary.
+ */
+export type ScannerWorkerSpendOperation = 'derive-stealth-keys';
+
+/**
+ * Explicit opt-in required to transfer spending keys or scalars to the worker.
+ */
+export interface ScannerWorkerSpendingAuthority {
+  /** Must be `true` to acknowledge spending material crosses `postMessage`. */
+  transfer: true;
+  /** Documented operation that requires spending material inside the worker. */
+  operation: ScannerWorkerSpendOperation;
+}
+
+/**
+ * EVM scan input with spending key for explicit opt-in worker derivation.
+ */
+export interface ScannerWorkerEvmSpendInput extends ScannerWorkerEvmInput {
+  /** Recipient's 32-byte spending private key, hex encoded. */
+  spendingKey: EvmHexString;
+}
+
+/**
+ * Stellar scan input with spending scalar for explicit opt-in worker derivation.
+ */
+export interface ScannerWorkerStellarSpendInput extends ScannerWorkerStellarInput {
+  /** Recipient's private spending scalar. */
+  spendingScalar: bigint;
+}
+
+/**
+ * Solana scan input with spending scalar for explicit opt-in worker derivation.
+ */
+export interface ScannerWorkerSolanaSpendInput extends ScannerWorkerSolanaInput {
+  /** Recipient's private spending scalar. */
+  spendingScalar: bigint;
+}
+
+/**
+ * CKB scan input with spending key for explicit opt-in worker derivation.
+ */
+export interface ScannerWorkerCkbSpendInput extends ScannerWorkerCkbInput {
+  /** Recipient's 32-byte spending private key, hex encoded. */
+  spendingKey: CkbHexString;
+}
+
+/**
+ * Worker scan input carrying spending material for an explicit opt-in operation.
+ */
+export interface ScannerWorkerSpendInput {
+  evm?: ScannerWorkerEvmSpendInput;
+  stellar?: ScannerWorkerStellarSpendInput;
+  solana?: ScannerWorkerSolanaSpendInput;
+  ckb?: ScannerWorkerCkbSpendInput;
+}
+
+/**
+ * Stellar candidate announcement discovered without spending authority.
+ */
+export interface StellarCandidateAnnouncement extends StellarAnnouncement {
+  /** 32-byte stealth public key bytes used by caller-side signing/finalization. */
+  stealthPubKeyBytes: Uint8Array;
+}
+
+/**
+ * Solana candidate announcement discovered without spending authority.
+ */
+export interface SolanaCandidateAnnouncement extends SolanaAnnouncement {
+  /** 32-byte stealth public key bytes used by caller-side signing/finalization. */
+  stealthPubKeyBytes: Uint8Array;
+}
+
+/**
+ * View-only candidate returned by worker discovery before caller-side finalization.
+ */
+export type ScannerWorkerCandidate =
+  | {
+      chain: 'evm';
+      timestamp: number;
+      seq: number;
+      announcement: EvmAnnouncement;
+    }
+  | {
+      chain: 'stellar';
+      timestamp: number;
+      seq: number;
+      announcement: StellarCandidateAnnouncement;
+    }
+  | {
+      chain: 'solana';
+      timestamp: number;
+      seq: number;
+      announcement: SolanaCandidateAnnouncement;
+    }
+  | {
+      chain: 'ckb';
+      timestamp: number;
+      seq: number;
+      announcement: CkbStealthCell;
+    };
+
+/**
+ * Result mode carried by a terminal worker `result` message.
+ */
+export type ScannerWorkerResultMode = 'discover' | ScannerWorkerSpendOperation;
 
 /**
  * Progress snapshot emitted while a worker scan is running.
@@ -157,6 +258,12 @@ export type ScannerWorkerRequest =
   | (ScannerWorkerEnvelope & {
       type: 'start';
       input: ScannerWorkerInput;
+      spendingAuthority?: undefined;
+    })
+  | (ScannerWorkerEnvelope & {
+      type: 'start';
+      input: ScannerWorkerSpendInput;
+      spendingAuthority: ScannerWorkerSpendingAuthority;
     })
   | (ScannerWorkerEnvelope & {
       type: 'cancel';
@@ -175,6 +282,12 @@ export type ScannerWorkerResponse =
     })
   | (ScannerWorkerEnvelope & {
       type: 'result';
+      mode: 'discover';
+      matches: ScannerWorkerCandidate[];
+    })
+  | (ScannerWorkerEnvelope & {
+      type: 'result';
+      mode: ScannerWorkerSpendOperation;
       matches: MatchedAnnouncement[];
     })
   | (ScannerWorkerEnvelope & {
@@ -248,6 +361,12 @@ export function isScannerWorkerRequest(value: unknown): value is ScannerWorkerRe
   return value.type === 'cancel';
 }
 
+export function isValidScannerWorkerSpendingAuthority(
+  value: unknown,
+): value is ScannerWorkerSpendingAuthority {
+  return isRecord(value) && value.transfer === true && value.operation === 'derive-stealth-keys';
+}
+
 /**
  * Narrows an untyped `message` event payload to a response.
  *
@@ -258,7 +377,12 @@ export function isScannerWorkerResponse(value: unknown): value is ScannerWorkerR
   if (!isRecord(value) || value.version !== SCANNER_WORKER_PROTOCOL_VERSION) return false;
   if (typeof value.requestId !== 'string') return false;
   if (value.type === 'progress') return isRecord(value.progress);
-  if (value.type === 'result') return Array.isArray(value.matches);
+  if (value.type === 'result') {
+    return (
+      (value.mode === 'discover' || value.mode === 'derive-stealth-keys') &&
+      Array.isArray(value.matches)
+    );
+  }
   if (value.type === 'failure') return isRecord(value.failure);
   return false;
 }

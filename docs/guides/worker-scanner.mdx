@@ -4,7 +4,7 @@ title: CSP-Safe Worker Scanner
 
 # CSP-Safe Worker Scanner
 
-The scanner can run off the main thread without a bundler-generated blob URL or a dynamic code transform. `@wraith-protocol/sdk/scanner/worker` is a static module, and the host talks to it through a versioned, structured-clone message schema.
+The scanner can run off the main thread without a bundler-generated blob URL or a dynamic code transform. `@wraith-protocol/sdk/scanner/worker` is a static module, and the host talks to it through a versioned, structured-clone message schema. By default, discovery scans are **view-only** and never send spending private keys or scalars across `postMessage`.
 
 That matters for applications with a strict Content Security Policy. A worker bundled through `new Worker(new URL('./scanner.worker.ts', import.meta.url))` loads from the same origin as a normal module, so a policy like this still works:
 
@@ -36,10 +36,10 @@ exposeScannerWorker(self as unknown as ScannerWorkerScope);
 
 ## Main-thread client
 
-`createWorkerScanner()` is exported from the package root. It wraps the raw worker in a typed client that handles request ids, progress messages, cancellation and typed failures.
+`createWorkerScanner()` is exported from the package root. It wraps the raw worker in a typed client that handles request ids, progress messages, cancellation, caller-side finalization, and typed failures.
 
 ```ts
-import { createWorkerScanner } from '@wraith-protocol/sdk';
+import { createWorkerScanner, finalizeScannerWorkerMatches } from '@wraith-protocol/sdk';
 import type { ScannerWorkerInput } from '@wraith-protocol/sdk';
 
 const worker = new Worker(new URL('./scanner.worker.ts', import.meta.url), {
@@ -47,30 +47,69 @@ const worker = new Worker(new URL('./scanner.worker.ts', import.meta.url), {
 });
 
 const scanner = createWorkerScanner(worker);
-
 const controller = new AbortController();
 
-const matches = await scanner.scan(input, {
+// 1. View-only discovery (no spending keys or scalars leave the main thread)
+const candidates = await scanner.scan(input, {
   signal: controller.signal,
   onProgress: ({ chain, processed, total }) => {
     console.log(chain, processed, total);
+  },
+});
+
+// 2. Finalize matched candidates locally on the caller side
+const matches = finalizeScannerWorkerMatches(candidates, {
+  evm: { viewingKey: evmKeys.viewingKey, spendingKey: evmKeys.spendingKey },
+});
+```
+
+You can also pass `finalizeWith` directly to `scanner.scan()` to run view-only discovery in the worker and finalize matched candidates locally on the main thread without ever sending spending material across `postMessage`:
+
+```ts
+const matches = await scanner.scan(input, {
+  signal: controller.signal,
+  finalizeWith: {
+    evm: { viewingKey: evmKeys.viewingKey, spendingKey: evmKeys.spendingKey },
   },
 });
 ```
 
 Matches are ordered by chain (`evm`, `stellar`, `solana`, `ckb`) and then by the input announcement or cell order. The same vectors therefore produce the same sequence on every run, independent of worker scheduling.
 
+### Explicit opt-in for worker-side spend derivation
+
+If a documented bulk sweep or recovery workflow explicitly requires deriving stealth spend keys inside the worker, pass `ScannerWorkerSpendInput` together with `spendingAuthority: { transfer: true, operation: 'derive-stealth-keys' }`. Passing `spendingKey` or `spendingScalar` without that opt-in is rejected before `postMessage` on the client and with `invalid-input` inside the worker. `finalizeWith` and `spendingAuthority` cannot be combined in the same `scan()` call.
+
+```ts
+const matches = await scanner.scan(spendInput, {
+  spendingAuthority: { transfer: true, operation: 'derive-stealth-keys' },
+});
+```
+
 Call `scanner.dispose()` when the worker is no longer needed. Pass `{ terminateOnDispose: true }` to `createWorkerScanner()` if the client should also call `worker.terminate()`.
 
 ## Message schema
 
-The protocol is versioned with `SCANNER_WORKER_PROTOCOL_VERSION`, and every request and response envelope carries that value in `version`.
+The protocol is versioned with `SCANNER_WORKER_PROTOCOL_VERSION` (currently `2`), and every request and response envelope carries that value in `version`.
 
 Requests:
 
 ```ts
 type ScannerWorkerRequest =
-  | { version: number; type: 'start'; requestId: string; input: ScannerWorkerInput }
+  | {
+      version: number;
+      type: 'start';
+      requestId: string;
+      input: ScannerWorkerInput;
+      spendingAuthority?: undefined;
+    }
+  | {
+      version: number;
+      type: 'start';
+      requestId: string;
+      input: ScannerWorkerSpendInput;
+      spendingAuthority: { transfer: true; operation: 'derive-stealth-keys' };
+    }
   | { version: number; type: 'cancel'; requestId: string };
 ```
 
@@ -79,7 +118,20 @@ Responses:
 ```ts
 type ScannerWorkerResponse =
   | { version: number; type: 'progress'; requestId: string; progress: ScannerWorkerProgress }
-  | { version: number; type: 'result'; requestId: string; matches: MatchedAnnouncement[] }
+  | {
+      version: number;
+      type: 'result';
+      mode: 'discover';
+      requestId: string;
+      matches: ScannerWorkerCandidate[];
+    }
+  | {
+      version: number;
+      type: 'result';
+      mode: 'derive-stealth-keys';
+      requestId: string;
+      matches: MatchedAnnouncement[];
+    }
   | { version: number; type: 'failure'; requestId: string; failure: ScannerWorkerFailure };
 
 interface ScannerWorkerProgress {
@@ -105,7 +157,7 @@ The worker rejects a request whose `version` differs from its own and answers wi
 
 Every `start` produces exactly one terminal `result` or `failure` with the same `requestId`. `cancel` aborts the matching scan, drops its iterators, and produces a `failure` with `code: 'cancelled'`. Raw `Error` instances never cross the boundary; failures are plain data.
 
-`ScannerWorkerInput` mirrors the main-thread scan inputs, except sources are arrays because structured clone does not carry async iterables:
+`ScannerWorkerInput` carries only view-only key material and materialized arrays because structured clone does not carry async iterables:
 
 ```ts
 interface ScannerWorkerInput {
@@ -113,29 +165,28 @@ interface ScannerWorkerInput {
     announcements: Announcement[];
     viewingKey: string;
     spendingPubKey: string;
-    spendingKey: string;
   };
   stellar?: {
     announcements: Announcement[];
     viewingKey: Uint8Array;
     spendingPubKey: Uint8Array;
-    spendingScalar: bigint;
   };
   solana?: {
     announcements: Announcement[];
     viewingKey: Uint8Array;
     spendingPubKey: Uint8Array;
-    spendingScalar: bigint;
   };
-  ckb?: { cells: StealthCell[]; viewingKey: string; spendingPubKey: string; spendingKey: string };
+  ckb?: { cells: StealthCell[]; viewingKey: string; spendingPubKey: string };
 }
 ```
 
-`Uint8Array` and `bigint` are structured-clone safe, so keys and derived scalars cross the boundary without string conversion.
+`Uint8Array` and `bigint` are structured-clone safe, so viewing keys cross the boundary without string conversion.
 
-## Cancellation
+## Cancellation and secret clearing
 
 Aborting the `signal` passed to `scanner.scan()` posts a `cancel` request, rejects the returned promise with an `AbortError`, and leaves no active worker scan behind. Aborting an already finished scan is a no-op. `scanner.dispose()` rejects every pending scan with `ScannerWorkerError` code `disposed`.
+
+Both the client and the worker clone internal `Uint8Array` secret buffers and zeroize those internal clones (and clear retained secret references) on cancellation, abort, disposal, error, and completion — without mutating caller-owned `Uint8Array` buffers or input objects.
 
 The worker-side `cancelAll()` and `dispose()` methods are available from `createScannerWorkerHandler()` for custom transports.
 

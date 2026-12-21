@@ -74,21 +74,43 @@ export type {
   WorkerScanner,
   WorkerScannerOptions,
   WorkerScanOptions,
+  WorkerFinalizeScanOptions,
+  WorkerSpendScanOptions,
   ScannerWorkerEndpoint,
 } from './scanner/worker-client';
+export { finalizeScannerWorkerMatch, finalizeScannerWorkerMatches } from './scanner/worker-core';
 export type {
+  ScannerWorkerCkbFinalizeKeys,
+  ScannerWorkerEvmFinalizeKeys,
+  ScannerWorkerFinalizeKeys,
+  ScannerWorkerMatchedAnnouncement,
+  ScannerWorkerSolanaFinalizeKeys,
+  ScannerWorkerStellarFinalizeKeys,
+} from './scanner/worker-core';
+export type {
+  ScannerWorkerCandidate,
   ScannerWorkerChain,
   ScannerWorkerCkbInput,
+  ScannerWorkerCkbSpendInput,
   ScannerWorkerEnvelope,
   ScannerWorkerEvmInput,
+  ScannerWorkerEvmSpendInput,
   ScannerWorkerFailure,
   ScannerWorkerFailureCode,
   ScannerWorkerInput,
   ScannerWorkerProgress,
   ScannerWorkerRequest,
   ScannerWorkerResponse,
+  ScannerWorkerResultMode,
   ScannerWorkerSolanaInput,
+  ScannerWorkerSolanaSpendInput,
+  ScannerWorkerSpendInput,
+  ScannerWorkerSpendOperation,
+  ScannerWorkerSpendingAuthority,
   ScannerWorkerStellarInput,
+  ScannerWorkerStellarSpendInput,
+  SolanaCandidateAnnouncement,
+  StellarCandidateAnnouncement,
 } from './scanner/worker-protocol';
 export { getUnknownErrorMessage, isAbortError } from './chains/errorUtils';
 export {
