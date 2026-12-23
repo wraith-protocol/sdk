@@ -1,13 +1,24 @@
 import type { MatchedAnnouncement } from './unified';
 import {
+  ScannerWorkerInputError,
+  finalizeScannerWorkerMatches,
+  validateScannerWorkerInput,
+  type ScannerWorkerFinalizeKeys,
+  type ScannerWorkerMatchedAnnouncement,
+} from './worker-core';
+import {
   SCANNER_WORKER_PROTOCOL_VERSION,
   createScanAbortError,
   getScannerWorkerProtocolVersion,
   isScannerWorkerResponse,
+  type ScannerWorkerCandidate,
   type ScannerWorkerFailure,
   type ScannerWorkerInput,
   type ScannerWorkerProgress,
   type ScannerWorkerRequest,
+  type ScannerWorkerResultMode,
+  type ScannerWorkerSpendInput,
+  type ScannerWorkerSpendingAuthority,
 } from './worker-protocol';
 
 /**
@@ -43,13 +54,46 @@ export interface WorkerScannerOptions {
 }
 
 /**
- * Per-scan options for {@link WorkerScanner.scan}.
+ * Per-scan options for view-only discovery via {@link WorkerScanner.scan}.
  */
 export interface WorkerScanOptions {
   /** Aborts the scan and asks the worker to release its iterators. */
   signal?: AbortSignal;
   /** Receives progress snapshots posted by the worker. */
   onProgress?: (progress: ScannerWorkerProgress) => void;
+  /** View-only discovery must not provide `finalizeWith`. */
+  finalizeWith?: undefined;
+  /** View-only discovery must not provide `spendingAuthority`. */
+  spendingAuthority?: undefined;
+}
+
+/**
+ * Per-scan options for view-only worker discovery followed by caller-side
+ * finalization via {@link WorkerScanner.scan}.
+ */
+export interface WorkerFinalizeScanOptions {
+  /** Aborts the scan, wipes retained secret copies, and cancels the worker. */
+  signal?: AbortSignal;
+  /** Receives progress snapshots posted by the worker. */
+  onProgress?: (progress: ScannerWorkerProgress) => void;
+  /** Caller-side keys used to verify and finalize discovered candidates locally. */
+  finalizeWith: ScannerWorkerFinalizeKeys;
+  /** Must not be combined with `finalizeWith`. */
+  spendingAuthority?: undefined;
+}
+
+/**
+ * Per-scan options for explicit opt-in spend-key derivation inside the worker.
+ */
+export interface WorkerSpendScanOptions {
+  /** Aborts the scan and asks the worker to release its iterators. */
+  signal?: AbortSignal;
+  /** Receives progress snapshots posted by the worker. */
+  onProgress?: (progress: ScannerWorkerProgress) => void;
+  /** Explicit opt-in authorizing spending material across `postMessage`. */
+  spendingAuthority: ScannerWorkerSpendingAuthority;
+  /** Must not be combined with `spendingAuthority`. */
+  finalizeWith?: undefined;
 }
 
 /**
@@ -57,16 +101,30 @@ export interface WorkerScanOptions {
  */
 export interface WorkerScanner {
   /**
-   * Starts a scan and resolves with ordered matches.
-   *
-   * Order is EVM, Stellar, Solana, CKB, then the announcement or cell order in
-   * the input. Rejects with `ScannerWorkerError` for typed worker failures and
-   * with an `AbortError` when `signal` aborts.
+   * Runs a view-only discovery scan in the worker and resolves with ordered
+   * candidates (`evm`, `stellar`, `solana`, `ckb`). No spending keys or
+   * scalars cross `postMessage`.
    */
-  scan(input: ScannerWorkerInput, options?: WorkerScanOptions): Promise<MatchedAnnouncement[]>;
-  /** Sends a cancel request for a specific scan id. */
+  scan(input: ScannerWorkerInput, options?: WorkerScanOptions): Promise<ScannerWorkerCandidate[]>;
+  /**
+   * Runs a view-only discovery scan in the worker and finalizes matched
+   * candidates locally on the caller side using `options.finalizeWith`.
+   */
+  scan(
+    input: ScannerWorkerInput,
+    options: WorkerFinalizeScanOptions,
+  ): Promise<ScannerWorkerMatchedAnnouncement[]>;
+  /**
+   * Runs a spend-derivation scan inside the worker when explicitly authorized
+   * via `options.spendingAuthority`.
+   */
+  scan(
+    input: ScannerWorkerSpendInput,
+    options: WorkerSpendScanOptions,
+  ): Promise<MatchedAnnouncement[]>;
+  /** Sends a cancel request for a specific scan id and wipes retained secrets. */
   cancel(requestId: string): void;
-  /** Rejects pending scans, removes listeners and optionally terminates. */
+  /** Rejects pending scans, wipes retained secrets, removes listeners and optionally terminates. */
   dispose(): void;
   /** Number of scans waiting for a result. */
   readonly pendingCount: number;
@@ -96,11 +154,16 @@ export class ScannerWorkerError extends Error {
 }
 
 interface PendingScan {
-  resolve: (matches: MatchedAnnouncement[]) => void;
+  resolve: (matches: unknown) => void;
   reject: (error: unknown) => void;
+  expectedMode: ScannerWorkerResultMode;
   onProgress?: (progress: ScannerWorkerProgress) => void;
   signal?: AbortSignal;
   abortListener?: () => void;
+  wireSecretBuffers: Uint8Array[];
+  finalizeSecretBuffers: Uint8Array[];
+  finalizeKeys?: ScannerWorkerFinalizeKeys;
+  cancelled: boolean;
 }
 
 let requestCounter = 0;
@@ -130,6 +193,105 @@ function getRequestId(value: unknown): string | undefined {
   return undefined;
 }
 
+function sanitizeWireInput(
+  input: ScannerWorkerInput | ScannerWorkerSpendInput,
+  allowSpend: boolean,
+): {
+  wireInput: ScannerWorkerInput | ScannerWorkerSpendInput;
+  wireSecretBuffers: Uint8Array[];
+} {
+  const wireSecretBuffers: Uint8Array[] = [];
+  const wireInput: Record<string, unknown> = {};
+  const raw = input as Record<string, Record<string, unknown> | undefined>;
+
+  for (const chain of ['evm', 'stellar', 'solana', 'ckb'] as const) {
+    const entry = raw[chain];
+    if (!entry) continue;
+    const isEd25519 = chain === 'stellar' || chain === 'solana';
+    const viewingKey = isEd25519
+      ? new Uint8Array(entry.viewingKey as Uint8Array)
+      : entry.viewingKey;
+    if (viewingKey instanceof Uint8Array) wireSecretBuffers.push(viewingKey);
+
+    const sanitized: Record<string, unknown> = {
+      ...(chain === 'ckb' ? { cells: entry.cells } : { announcements: entry.announcements }),
+      viewingKey,
+      spendingPubKey: isEd25519
+        ? new Uint8Array(entry.spendingPubKey as Uint8Array)
+        : entry.spendingPubKey,
+    };
+    if (allowSpend) {
+      if (isEd25519 && 'spendingScalar' in entry) sanitized.spendingScalar = entry.spendingScalar;
+      if (!isEd25519 && 'spendingKey' in entry) sanitized.spendingKey = entry.spendingKey;
+    }
+    wireInput[chain] = sanitized;
+  }
+
+  return {
+    wireInput: wireInput as ScannerWorkerInput | ScannerWorkerSpendInput,
+    wireSecretBuffers,
+  };
+}
+
+function cloneFinalizeKeys(keys: ScannerWorkerFinalizeKeys): {
+  cloned: ScannerWorkerFinalizeKeys;
+  secretBuffers: Uint8Array[];
+} {
+  const secretBuffers: Uint8Array[] = [];
+  const cloned: Record<string, Record<string, unknown>> = {};
+  const raw = keys as Record<string, Record<string, unknown> | undefined>;
+
+  for (const chain of ['evm', 'stellar', 'solana', 'ckb'] as const) {
+    const entry = raw[chain];
+    if (!entry) continue;
+    const isEd25519 = chain === 'stellar' || chain === 'solana';
+    const viewingKey = isEd25519
+      ? new Uint8Array(entry.viewingKey as Uint8Array)
+      : entry.viewingKey;
+    if (viewingKey instanceof Uint8Array) secretBuffers.push(viewingKey);
+
+    const copy: Record<string, unknown> = {
+      viewingKey,
+      ...(isEd25519
+        ? { spendingScalar: entry.spendingScalar }
+        : { spendingKey: entry.spendingKey }),
+    };
+    if (entry.spendingPubKey !== undefined) {
+      copy.spendingPubKey = isEd25519
+        ? new Uint8Array(entry.spendingPubKey as Uint8Array)
+        : entry.spendingPubKey;
+    }
+    cloned[chain] = copy;
+  }
+
+  return { cloned: cloned as ScannerWorkerFinalizeKeys, secretBuffers };
+}
+
+function wipePendingSecrets(pending: PendingScan): void {
+  for (const buffer of pending.wireSecretBuffers) {
+    buffer.fill(0);
+  }
+  pending.wireSecretBuffers.length = 0;
+
+  for (const buffer of pending.finalizeSecretBuffers) {
+    buffer.fill(0);
+  }
+  pending.finalizeSecretBuffers.length = 0;
+
+  if (pending.finalizeKeys) {
+    const keys = pending.finalizeKeys as Record<string, Record<string, unknown> | undefined>;
+    for (const chain of ['evm', 'stellar', 'solana', 'ckb']) {
+      const entry = keys[chain];
+      if (!entry) continue;
+      delete entry.viewingKey;
+      delete entry.spendingKey;
+      delete entry.spendingScalar;
+      delete keys[chain];
+    }
+    pending.finalizeKeys = undefined;
+  }
+}
+
 /**
  * Wraps a Web Worker in a typed scanner client.
  *
@@ -151,6 +313,7 @@ export function createWorkerScanner(
     if (pending.signal && pending.abortListener) {
       pending.signal.removeEventListener('abort', pending.abortListener);
     }
+    wipePendingSecrets(pending);
     return pending;
   };
 
@@ -187,17 +350,71 @@ export function createWorkerScanner(
       return;
     }
 
-    settle(response.requestId);
+    // Grab cloned finalize keys before settle() wipes them; we wipe in finally below.
+    const finalizeKeys = pending.finalizeKeys;
+    const expectedMode = pending.expectedMode;
+    const wasCancelled = pending.cancelled;
 
-    if (response.type === 'result') {
-      pending.resolve(response.matches);
-      return;
+    pendingScans.delete(response.requestId);
+    if (pending.signal && pending.abortListener) {
+      pending.signal.removeEventListener('abort', pending.abortListener);
     }
 
-    if (response.failure.code === 'cancelled' && pending.signal?.aborted) {
-      pending.reject(createScanAbortError());
-    } else {
-      pending.reject(new ScannerWorkerError(response.failure, response.requestId));
+    try {
+      if (response.type === 'result') {
+        if (wasCancelled) {
+          pending.reject(
+            new ScannerWorkerError(
+              { code: 'cancelled', message: 'Scan cancelled' },
+              response.requestId,
+            ),
+          );
+          return;
+        }
+        if (response.mode !== expectedMode) {
+          pending.reject(
+            new ScannerWorkerError(
+              {
+                code: 'invalid-message',
+                message: `Expected worker result mode "${expectedMode}" but received "${response.mode}"`,
+              },
+              response.requestId,
+            ),
+          );
+          return;
+        }
+        if (finalizeKeys) {
+          try {
+            const finalized = finalizeScannerWorkerMatches(
+              response.matches as ScannerWorkerCandidate[],
+              finalizeKeys,
+            );
+            pending.resolve(finalized);
+          } catch (error) {
+            if (error instanceof ScannerWorkerInputError) {
+              pending.reject(new ScannerWorkerError(error.failure, response.requestId));
+            } else {
+              pending.reject(
+                new ScannerWorkerError(
+                  { code: 'scan-failed', message: getErrorMessage(error) },
+                  response.requestId,
+                ),
+              );
+            }
+          }
+          return;
+        }
+        pending.resolve(response.matches);
+        return;
+      }
+
+      if (response.failure.code === 'cancelled' && pending.signal?.aborted) {
+        pending.reject(createScanAbortError());
+      } else {
+        pending.reject(new ScannerWorkerError(response.failure, response.requestId));
+      }
+    } finally {
+      wipePendingSecrets(pending);
     }
   };
 
@@ -210,72 +427,135 @@ export function createWorkerScanner(
     }
   };
 
-  return {
-    scan(input, scanOptions = {}) {
-      return new Promise<MatchedAnnouncement[]>((resolve, reject) => {
-        if (disposed) {
-          reject(
-            new ScannerWorkerError(
-              { code: 'disposed', message: 'Worker scanner has been disposed' },
-              'unknown',
-            ),
-          );
-          return;
-        }
+  function scan(
+    input: ScannerWorkerInput,
+    options?: WorkerScanOptions,
+  ): Promise<ScannerWorkerCandidate[]>;
+  function scan(
+    input: ScannerWorkerInput,
+    options: WorkerFinalizeScanOptions,
+  ): Promise<ScannerWorkerMatchedAnnouncement[]>;
+  function scan(
+    input: ScannerWorkerSpendInput,
+    options: WorkerSpendScanOptions,
+  ): Promise<MatchedAnnouncement[]>;
+  function scan(
+    input: ScannerWorkerInput | ScannerWorkerSpendInput,
+    scanOptions: WorkerScanOptions | WorkerFinalizeScanOptions | WorkerSpendScanOptions = {},
+  ): Promise<
+    ScannerWorkerCandidate[] | ScannerWorkerMatchedAnnouncement[] | MatchedAnnouncement[]
+  > {
+    if (scanOptions.finalizeWith !== undefined && scanOptions.spendingAuthority !== undefined) {
+      throw new ScannerWorkerError(
+        {
+          code: 'invalid-input',
+          message: 'Cannot specify both finalizeWith and spendingAuthority options',
+        },
+        'unknown',
+      );
+    }
 
-        if (scanOptions.signal?.aborted) {
-          reject(createScanAbortError());
-          return;
-        }
+    return new Promise((resolve, reject) => {
+      if (disposed) {
+        reject(
+          new ScannerWorkerError(
+            { code: 'disposed', message: 'Worker scanner has been disposed' },
+            'unknown',
+          ),
+        );
+        return;
+      }
 
-        const requestId = createRequestId();
-        const pending: PendingScan = {
-          resolve,
-          reject,
-          onProgress: scanOptions.onProgress,
-          signal: scanOptions.signal,
-        };
+      if (scanOptions.signal?.aborted) {
+        reject(createScanAbortError());
+        return;
+      }
 
-        if (scanOptions.signal) {
-          pending.abortListener = (): void => {
-            try {
-              endpoint.postMessage({
-                version: SCANNER_WORKER_PROTOCOL_VERSION,
-                type: 'cancel',
-                requestId,
-              });
-            } catch {
-              // The worker may already be gone; the rejection below still applies.
-            }
-            settle(requestId);
-            reject(createScanAbortError());
-          };
-          scanOptions.signal.addEventListener('abort', pending.abortListener, { once: true });
-        }
+      const spendingAuthority = scanOptions.spendingAuthority;
+      const allowSpend = spendingAuthority !== undefined;
+      const validationFailure = validateScannerWorkerInput(input, { spendingAuthority });
+      if (validationFailure) {
+        reject(new ScannerWorkerError(validationFailure, 'unknown'));
+        return;
+      }
 
-        pendingScans.set(requestId, pending);
+      const requestId = createRequestId();
+      const { wireInput, wireSecretBuffers } = sanitizeWireInput(input, allowSpend);
+      const clonedFinalize = scanOptions.finalizeWith
+        ? cloneFinalizeKeys(scanOptions.finalizeWith)
+        : undefined;
 
-        try {
-          endpoint.postMessage({
-            version: SCANNER_WORKER_PROTOCOL_VERSION,
-            type: 'start',
-            requestId,
-            input,
-          });
-        } catch (error) {
-          settle(requestId);
-          reject(
-            new ScannerWorkerError(
-              { code: 'scan-failed', message: getErrorMessage(error) },
+      const pending: PendingScan = {
+        resolve: resolve as (matches: unknown) => void,
+        reject,
+        expectedMode: allowSpend ? spendingAuthority.operation : 'discover',
+        onProgress: scanOptions.onProgress,
+        signal: scanOptions.signal,
+        wireSecretBuffers,
+        finalizeSecretBuffers: clonedFinalize?.secretBuffers ?? [],
+        finalizeKeys: clonedFinalize?.cloned,
+        cancelled: false,
+      };
+
+      if (scanOptions.signal) {
+        pending.abortListener = (): void => {
+          pending.cancelled = true;
+          wipePendingSecrets(pending);
+          try {
+            endpoint.postMessage({
+              version: SCANNER_WORKER_PROTOCOL_VERSION,
+              type: 'cancel',
               requestId,
-            ),
-          );
-        }
-      });
-    },
+            });
+          } catch {
+            // The worker may already be gone; the rejection below still applies.
+          }
+          settle(requestId);
+          reject(createScanAbortError());
+        };
+        scanOptions.signal.addEventListener('abort', pending.abortListener, { once: true });
+      }
+
+      pendingScans.set(requestId, pending);
+
+      try {
+        const request: ScannerWorkerRequest = allowSpend
+          ? {
+              version: SCANNER_WORKER_PROTOCOL_VERSION,
+              type: 'start',
+              requestId,
+              input: wireInput as ScannerWorkerSpendInput,
+              spendingAuthority,
+            }
+          : {
+              version: SCANNER_WORKER_PROTOCOL_VERSION,
+              type: 'start',
+              requestId,
+              input: wireInput as ScannerWorkerInput,
+            };
+        endpoint.postMessage(request);
+      } catch (error) {
+        settle(requestId);
+        reject(
+          new ScannerWorkerError(
+            { code: 'scan-failed', message: getErrorMessage(error) },
+            requestId,
+          ),
+        );
+      }
+    });
+  }
+
+  return {
+    scan,
 
     cancel(requestId) {
       if (disposed) return;
+      const pending = pendingScans.get(requestId);
+      if (pending) {
+        pending.cancelled = true;
+        wipePendingSecrets(pending);
+      }
       try {
         endpoint.postMessage({
           version: SCANNER_WORKER_PROTOCOL_VERSION,

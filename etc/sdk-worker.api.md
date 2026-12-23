@@ -49,6 +49,40 @@ export type EvmHexString = `0x${string}`;
 export function exposeScannerWorker(scope: ScannerWorkerScope): ScannerWorkerHandler;
 
 // @public
+export function finalizeScannerWorkerMatch(candidate: Extract<ScannerWorkerCandidate, {
+    chain: 'evm';
+}>, keys: ScannerWorkerFinalizeKeys): Extract<ScannerWorkerMatchedAnnouncement, {
+    chain: 'evm';
+}>;
+
+// @public (undocumented)
+export function finalizeScannerWorkerMatch(candidate: Extract<ScannerWorkerCandidate, {
+    chain: 'stellar';
+}>, keys: ScannerWorkerFinalizeKeys): Extract<ScannerWorkerMatchedAnnouncement, {
+    chain: 'stellar';
+}>;
+
+// @public (undocumented)
+export function finalizeScannerWorkerMatch(candidate: Extract<ScannerWorkerCandidate, {
+    chain: 'solana';
+}>, keys: ScannerWorkerFinalizeKeys): Extract<ScannerWorkerMatchedAnnouncement, {
+    chain: 'solana';
+}>;
+
+// @public (undocumented)
+export function finalizeScannerWorkerMatch(candidate: Extract<ScannerWorkerCandidate, {
+    chain: 'ckb';
+}>, keys: ScannerWorkerFinalizeKeys): Extract<ScannerWorkerMatchedAnnouncement, {
+    chain: 'ckb';
+}>;
+
+// @public (undocumented)
+export function finalizeScannerWorkerMatch(candidate: ScannerWorkerCandidate, keys: ScannerWorkerFinalizeKeys): ScannerWorkerMatchedAnnouncement;
+
+// @public
+export function finalizeScannerWorkerMatches(candidates: readonly ScannerWorkerCandidate[], keys: ScannerWorkerFinalizeKeys): ScannerWorkerMatchedAnnouncement[];
+
+// @public
 export function getScannerWorkerProtocolVersion(value: unknown): number | undefined;
 
 // @public
@@ -62,6 +96,9 @@ export function isScannerWorkerResponse(value: unknown): value is ScannerWorkerR
 
 // @public
 export function isScannerWorkerRuntime(): boolean;
+
+// @public (undocumented)
+export function isValidScannerWorkerSpendingAuthority(value: unknown): value is ScannerWorkerSpendingAuthority;
 
 // @public (undocumented)
 export type MatchedAnnouncement = {
@@ -93,23 +130,63 @@ export type MatchedAnnouncement = {
 };
 
 // @public
-export function runScannerWorker(input: ScannerWorkerInput, options?: ScannerWorkerRunOptions): Promise<MatchedAnnouncement[]>;
+export function runScannerWorker(input: ScannerWorkerInput, options?: ScannerWorkerRunOptions): Promise<ScannerWorkerCandidate[]>;
+
+// @public
+export function runScannerWorker(input: ScannerWorkerSpendInput, options: ScannerWorkerSpendRunOptions): Promise<MatchedAnnouncement[]>;
 
 // @public
 export const SCANNER_WORKER_CHAIN_ORDER: readonly ScannerWorkerChain[];
 
 // @public
-export const SCANNER_WORKER_PROTOCOL_VERSION = 1;
+export const SCANNER_WORKER_PROTOCOL_VERSION = 2;
+
+// @public
+export type ScannerWorkerCandidate = {
+    chain: 'evm';
+    timestamp: number;
+    seq: number;
+    announcement: EvmAnnouncement;
+} | {
+    chain: 'stellar';
+    timestamp: number;
+    seq: number;
+    announcement: StellarCandidateAnnouncement;
+} | {
+    chain: 'solana';
+    timestamp: number;
+    seq: number;
+    announcement: SolanaCandidateAnnouncement;
+} | {
+    chain: 'ckb';
+    timestamp: number;
+    seq: number;
+    announcement: CkbStealthCell;
+};
 
 // @public
 export type ScannerWorkerChain = 'evm' | 'stellar' | 'solana' | 'ckb';
 
 // @public
+export interface ScannerWorkerCkbFinalizeKeys {
+    // (undocumented)
+    spendingKey: CkbHexString;
+    // (undocumented)
+    spendingPubKey?: CkbHexString;
+    // (undocumented)
+    viewingKey: CkbHexString;
+}
+
+// @public
 export interface ScannerWorkerCkbInput {
     cells: CkbStealthCell[];
-    spendingKey: CkbHexString;
     spendingPubKey: CkbHexString;
     viewingKey: CkbHexString;
+}
+
+// @public
+export interface ScannerWorkerCkbSpendInput extends ScannerWorkerCkbInput {
+    spendingKey: CkbHexString;
 }
 
 // @public
@@ -119,11 +196,25 @@ export interface ScannerWorkerEnvelope {
 }
 
 // @public
+export interface ScannerWorkerEvmFinalizeKeys {
+    // (undocumented)
+    spendingKey: EvmHexString;
+    // (undocumented)
+    spendingPubKey?: EvmHexString;
+    // (undocumented)
+    viewingKey: EvmHexString;
+}
+
+// @public
 export interface ScannerWorkerEvmInput {
     announcements: EvmAnnouncement[];
-    spendingKey: EvmHexString;
     spendingPubKey: EvmHexString;
     viewingKey: EvmHexString;
+}
+
+// @public
+export interface ScannerWorkerEvmSpendInput extends ScannerWorkerEvmInput {
+    spendingKey: EvmHexString;
 }
 
 // @public
@@ -135,6 +226,18 @@ export interface ScannerWorkerFailure {
 
 // @public
 export type ScannerWorkerFailureCode = 'invalid-message' | 'invalid-input' | 'cancelled' | 'disposed' | 'scan-failed' | 'version-mismatch';
+
+// @public
+export interface ScannerWorkerFinalizeKeys {
+    // (undocumented)
+    ckb?: ScannerWorkerCkbFinalizeKeys;
+    // (undocumented)
+    evm?: ScannerWorkerEvmFinalizeKeys;
+    // (undocumented)
+    solana?: ScannerWorkerSolanaFinalizeKeys;
+    // (undocumented)
+    stellar?: ScannerWorkerStellarFinalizeKeys;
+}
 
 // @public
 export interface ScannerWorkerHandler {
@@ -163,6 +266,11 @@ export class ScannerWorkerInputError extends Error {
 }
 
 // @public
+export type ScannerWorkerMatchedAnnouncement = Extract<MatchedAnnouncement, {
+    chain: ScannerWorkerChain;
+}>;
+
+// @public
 export interface ScannerWorkerProgress {
     chain: ScannerWorkerChain;
     processed: number;
@@ -173,6 +281,11 @@ export interface ScannerWorkerProgress {
 export type ScannerWorkerRequest = (ScannerWorkerEnvelope & {
     type: 'start';
     input: ScannerWorkerInput;
+    spendingAuthority?: undefined;
+}) | (ScannerWorkerEnvelope & {
+    type: 'start';
+    input: ScannerWorkerSpendInput;
+    spendingAuthority: ScannerWorkerSpendingAuthority;
 }) | (ScannerWorkerEnvelope & {
     type: 'cancel';
 });
@@ -183,6 +296,11 @@ export type ScannerWorkerResponse = (ScannerWorkerEnvelope & {
     progress: ScannerWorkerProgress;
 }) | (ScannerWorkerEnvelope & {
     type: 'result';
+    mode: 'discover';
+    matches: ScannerWorkerCandidate[];
+}) | (ScannerWorkerEnvelope & {
+    type: 'result';
+    mode: ScannerWorkerSpendOperation;
     matches: MatchedAnnouncement[];
 }) | (ScannerWorkerEnvelope & {
     type: 'failure';
@@ -190,10 +308,14 @@ export type ScannerWorkerResponse = (ScannerWorkerEnvelope & {
 });
 
 // @public
+export type ScannerWorkerResultMode = 'discover' | ScannerWorkerSpendOperation;
+
+// @public
 export interface ScannerWorkerRunOptions {
     onProgress?: (progress: ScannerWorkerProgress) => void;
     progressInterval?: number;
     signal?: AbortSignal;
+    spendingAuthority?: undefined;
 }
 
 // @public
@@ -207,10 +329,63 @@ export interface ScannerWorkerScope {
 }
 
 // @public
+export interface ScannerWorkerSolanaFinalizeKeys {
+    // (undocumented)
+    spendingPubKey?: Uint8Array;
+    // (undocumented)
+    spendingScalar: bigint;
+    // (undocumented)
+    viewingKey: Uint8Array;
+}
+
+// @public
 export interface ScannerWorkerSolanaInput {
     announcements: SolanaAnnouncement[];
     spendingPubKey: Uint8Array;
+    viewingKey: Uint8Array;
+}
+
+// @public
+export interface ScannerWorkerSolanaSpendInput extends ScannerWorkerSolanaInput {
     spendingScalar: bigint;
+}
+
+// @public
+export interface ScannerWorkerSpendingAuthority {
+    operation: ScannerWorkerSpendOperation;
+    transfer: true;
+}
+
+// @public
+export interface ScannerWorkerSpendInput {
+    // (undocumented)
+    ckb?: ScannerWorkerCkbSpendInput;
+    // (undocumented)
+    evm?: ScannerWorkerEvmSpendInput;
+    // (undocumented)
+    solana?: ScannerWorkerSolanaSpendInput;
+    // (undocumented)
+    stellar?: ScannerWorkerStellarSpendInput;
+}
+
+// @public
+export type ScannerWorkerSpendOperation = 'derive-stealth-keys';
+
+// @public
+export interface ScannerWorkerSpendRunOptions {
+    onProgress?: (progress: ScannerWorkerProgress) => void;
+    progressInterval?: number;
+    signal?: AbortSignal;
+    spendingAuthority: ScannerWorkerSpendingAuthority;
+}
+
+// @public
+export interface ScannerWorkerStellarFinalizeKeys {
+    // (undocumented)
+    spendingPubKey?: Uint8Array;
+    // (undocumented)
+    spendingScalar: bigint;
+    // (undocumented)
     viewingKey: Uint8Array;
 }
 
@@ -218,8 +393,17 @@ export interface ScannerWorkerSolanaInput {
 export interface ScannerWorkerStellarInput {
     announcements: StellarAnnouncement[];
     spendingPubKey: Uint8Array;
-    spendingScalar: bigint;
     viewingKey: Uint8Array;
+}
+
+// @public
+export interface ScannerWorkerStellarSpendInput extends ScannerWorkerStellarInput {
+    spendingScalar: bigint;
+}
+
+// @public
+export interface ScannerWorkerValidateOptions {
+    spendingAuthority?: unknown;
 }
 
 // @public
@@ -229,6 +413,11 @@ export interface SolanaAnnouncement {
     metadata: string;
     schemeId: number;
     stealthAddress: string;
+}
+
+// @public
+export interface SolanaCandidateAnnouncement extends SolanaAnnouncement {
+    stealthPubKeyBytes: Uint8Array;
 }
 
 // @public
@@ -245,7 +434,12 @@ export interface StellarAnnouncement {
 }
 
 // @public
-export function validateScannerWorkerInput(input: unknown): ScannerWorkerFailure | null;
+export interface StellarCandidateAnnouncement extends StellarAnnouncement {
+    stealthPubKeyBytes: Uint8Array;
+}
+
+// @public
+export function validateScannerWorkerInput(input: unknown, options?: ScannerWorkerValidateOptions): ScannerWorkerFailure | null;
 
 // Warnings were encountered during analysis:
 //
