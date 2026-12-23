@@ -22,6 +22,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check:pnpm-version
       - run: pnpm run format:check
+      - run: pnpm run deployments:check
       - run: pnpm build
       - run: pnpm api:check
       # Compile-time checks for the public types. Runs plain `tsc` on purpose:

@@ -911,6 +911,16 @@ export interface StellarChainDeployment {
         names: string;
     };
     horizonUrl: string;
+    manifest: {
+        repository: string;
+        revision: string;
+        schemaVersion: number;
+        chain: 'stellar';
+        network: string;
+        networkId: string;
+        provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+        legacyOverrides?: readonly string[];
+    };
     network: string;
     networkPassphrase: string;
     sorobanUrl: string;

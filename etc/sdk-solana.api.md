@@ -392,6 +392,16 @@ export interface SolanaChainDeployment {
     };
     // (undocumented)
     explorerUrl: string;
+    manifest: {
+        repository: string;
+        revision: string;
+        schemaVersion: number;
+        chain: 'solana';
+        network: string;
+        networkId: string;
+        provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+        legacyOverrides?: readonly string[];
+    };
     // (undocumented)
     rpcUrl: string;
 }
