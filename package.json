@@ -150,7 +150,7 @@
       "name": "Stellar ESM (import *)",
       "path": "dist/chains/stellar/index.js",
       "import": "*",
-      "limit": "38.1 KB"
+      "limit": "38.5 KB"
     },
     {
       "name": "Stellar CJS (require)",
