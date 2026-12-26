@@ -206,6 +206,8 @@ describe('backpressure', () => {
       }
     })();
 
+    let slowChainYielded = false;
+
     const input: ScanAllInput = {
       evm: {
         source: fastSource,
@@ -216,6 +218,7 @@ describe('backpressure', () => {
       stellar: {
         source: (async function* () {
           await new Promise((r) => setTimeout(r, 500));
+          slowChainYielded = true;
           yield stellarAnnouncement;
         })(),
         viewingKey: stellarKeys.viewingKey,
@@ -224,13 +227,15 @@ describe('backpressure', () => {
       },
     };
 
-    const t0 = performance.now();
+    // Assert the property directly instead of measuring wall-clock time: all
+    // three fast-chain results must be delivered before the slow chain has
+    // produced anything. A fixed millisecond budget makes this test fail under
+    // CPU contention even when the interleaving is correct.
     const results: MatchedAnnouncement[] = [];
     for await (const item of scanAll(input)) {
       results.push(item);
       if (results.length === 3) {
-        const elapsed = performance.now() - t0;
-        expect(elapsed).toBeLessThan(500);
+        expect(slowChainYielded).toBe(false);
       }
     }
     expect(results).toHaveLength(4);
@@ -330,7 +335,11 @@ describe('cleanup', () => {
 
     expect(evmCleaned).toBe(true);
     expect(stellarCleaned).toBe(true);
-  }, 10_000);
+    // Generous budget: closing the generator awaits the in-flight next() of
+    // every chain, so under CPU contention this can take many seconds even
+    // though the test's own work is about one second. A 10s cap made it fail
+    // on full-suite runs where it passes in isolation.
+  }, 30_000);
 
   test('break from for-await loop cleans up all chains', async () => {
     let evmCleaned = false;
@@ -373,7 +382,7 @@ describe('cleanup', () => {
 
     expect(evmCleaned).toBe(true);
     expect(stellarCleaned).toBe(true);
-  }, 10_000);
+  }, 30_000);
 });
 
 describe('seq and timestamp', () => {
