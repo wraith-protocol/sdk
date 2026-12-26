@@ -116,6 +116,14 @@ export interface Invoice {
 }
 
 // @public (undocumented)
+export interface Message {
+    // (undocumented)
+    role: string;
+    // (undocumented)
+    text: string;
+}
+
+// @public (undocumented)
 interface Notification_2 {
     // (undocumented)
     body: string;
@@ -131,6 +139,14 @@ interface Notification_2 {
     type: string;
 }
 export { Notification_2 as Notification }
+
+// @public (undocumented)
+export interface NotificationList {
+    // (undocumented)
+    notifications: Notification_2[];
+    // (undocumented)
+    unreadCount: number;
+}
 
 // @public
 export function parseToolCallPayments(detail: unknown, url: string, field?: string): Payment[];
@@ -204,7 +220,27 @@ export interface TxResult {
 }
 
 // @public
+export function validateAgentInfo(payload: unknown, url: string, field?: string): AgentInfo;
+
+// @public
+export function validateAgentInfoList(payload: unknown, url: string, field?: string): AgentInfo[];
+
+// @public
 export function validateAgentStatus(payload: unknown, url: string): AgentStatus;
+
+// @public
+export function validateConversationList(payload: unknown, url: string, field?: string): Conversation[];
+
+// @public
+export function validateExportedKey(payload: unknown, url: string, field?: string): {
+    secret: string;
+};
+
+// @public
+export function validateMessageList(payload: unknown, url: string, field?: string): Message[];
+
+// @public
+export function validateNotificationList(payload: unknown, url: string, field?: string): NotificationList;
 
 // @public
 export function validatePayment(payload: unknown, url: string, field?: string): Payment;
@@ -238,15 +274,9 @@ export class WraithAgent {
     // (undocumented)
     getConversations(options?: RequestOptions): Promise<Conversation[]>;
     // (undocumented)
-    getMessages(conversationId: string, options?: RequestOptions): Promise<Array<{
-        role: string;
-        text: string;
-    }>>;
+    getMessages(conversationId: string, options?: RequestOptions): Promise<Message[]>;
     // (undocumented)
-    getNotifications(options?: RequestOptions): Promise<{
-        notifications: Notification_2[];
-        unreadCount: number;
-    }>;
+    getNotifications(options?: RequestOptions): Promise<NotificationList>;
     // (undocumented)
     getStatus(options?: RequestOptions): Promise<AgentStatus>;
     // (undocumented)
