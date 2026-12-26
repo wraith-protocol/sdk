@@ -80,7 +80,9 @@ describe('validateAgentInfo', () => {
 
   test('rejects an address table missing a declared chain', () => {
     const payload = { ...validAgent, addresses: {} };
-    expect(() => validateAgentInfo(payload, URL_BASE)).toThrow(/missing an entry for \"horizen\"/);
+    expect(() => validateAgentInfo(payload, URL_BASE)).toThrow(
+      /missing an entry for \u005c\u0022horizen\u005c\u0022/,
+    );
   });
 
   test('rejects a meta address table with a non-string value', () => {
