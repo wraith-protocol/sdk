@@ -111,7 +111,7 @@ describe('validateAgentInfoList', () => {
 
   test('reports the failing index for a malformed nested record', () => {
     expect(() => validateAgentInfoList([validAgent, { ...validAgent, id: 5 }], URL_BASE)).toThrow(
-      /agents\\[1\\]\\.id/,
+      /agents\[1\]\.id/,
     );
   });
 });
@@ -170,7 +170,7 @@ describe('validateMessageList', () => {
 
   test('rejects a wrong-typed role', () => {
     expect(() => validateMessageList([{ role: 1, text: 'hi' }], URL_BASE)).toThrow(
-      /messages\\[0\\]\\.role: must be a string/,
+      /messages\[0\]\.role: must be a string/,
     );
   });
 });
