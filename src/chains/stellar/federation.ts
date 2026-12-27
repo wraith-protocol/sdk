@@ -1,3 +1,4 @@
+import { redactText } from '../../redaction';
 import { StrKey } from '@stellar/stellar-sdk';
 
 /**
@@ -63,7 +64,7 @@ export class FederationResolutionError extends Error {
   readonly code: FederationErrorCode;
 
   constructor(code: FederationErrorCode, message: string, cause?: unknown) {
-    super(message);
+    super(redactText(message));
     this.name = 'FederationResolutionError';
     this.code = code;
     if (cause !== undefined) {

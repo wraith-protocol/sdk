@@ -63,7 +63,7 @@ describe('Wraith Custom Errors Taxonomy', () => {
     expect(error).toBeInstanceOf(InvalidSignatureError);
     expect(error.code).toBe('WRAITH/INPUT/INVALID_SIGNATURE');
     expect(error.name).toBe('InvalidSignatureError');
-    expect(error.context).toEqual({ signature: '0xabc', expectedLength: 65, actualLength: 3 });
+    expect(error.context).toEqual({ signature: '[REDACTED]', expectedLength: 65, actualLength: 3 });
   });
 
   test('InvalidScalarError instanceof checks', () => {
@@ -74,7 +74,7 @@ describe('Wraith Custom Errors Taxonomy', () => {
     expect(error).toBeInstanceOf(InvalidScalarError);
     expect(error.code).toBe('WRAITH/INPUT/INVALID_SCALAR');
     expect(error.name).toBe('InvalidScalarError');
-    expect(error.context).toEqual({ scalar: '0', reason: 'is zero' });
+    expect(error.context).toEqual({ scalar: '[REDACTED]', reason: 'is zero' });
   });
 
   // Test 2: Validate instanceof chain for WraithCryptoError and its subclasses
@@ -143,7 +143,7 @@ describe('Wraith Custom Errors Taxonomy', () => {
     expect(error.name).toBe('AgentResponseError');
     expect(error.field).toBe('balance');
     expect(error.context).toEqual({
-      url: 'https://api.wraith.dev/agent/agent-001/status',
+      url: 'https://api.wraith.dev/agent/REDACTED/status',
       field: 'balance',
       reason: 'must be a non-empty string',
     });

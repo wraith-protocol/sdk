@@ -15,6 +15,12 @@ export interface ClaudeAgentToolContext {
   baseUrl?: string;
   /** Default tracer for spans created by these tools. Overridable per call via `withSpan`-instrumented internals. */
   tracer?: Tracer;
+  /**
+   * Also return `stealthPrivateScalar` and `metadata` from `scan`. Off by default.
+   * Only the application developer can set this; it is not a tool input, so a model cannot.
+   * Never enable it if tool results are sent to a model or written to logs.
+   */
+  includeSensitiveFields?: boolean;
 }
 
 export interface SendToMetaAddressInput {
@@ -135,8 +141,12 @@ export function createClaudeAgentTools(context: ClaudeAgentToolContext = {}): Cl
               matches: matches.map((item) => ({
                 stealthAddress: item.stealthAddress,
                 ephemeralPubKey: item.ephemeralPubKey,
-                metadata: item.metadata,
-                stealthPrivateScalar: item.stealthPrivateScalar.toString(),
+                ...(context.includeSensitiveFields
+                  ? {
+                      metadata: item.metadata,
+                      stealthPrivateScalar: item.stealthPrivateScalar.toString(),
+                    }
+                  : {}),
               })),
               count: matches.length,
             };

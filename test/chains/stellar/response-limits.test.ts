@@ -533,9 +533,9 @@ describe.each(subjects)('$name error bodies', ({ client }) => {
   });
 
   it('drops a multi-byte character cut at the end of a long error body', async () => {
-    const error = await send(text(`${'a'.repeat(4095)}é${'b'.repeat(100)}`, { status: 400 }));
+    const error = await send(text(`${'z'.repeat(4095)}é${'b'.repeat(100)}`, { status: 400 }));
 
-    expect(error.context?.responseText).toBe('a'.repeat(4095));
+    expect(error.context?.responseText).toBe('z'.repeat(4095));
     expect(error.context?.responseText).not.toContain('\uFFFD');
   });
 
@@ -567,10 +567,10 @@ describe.each(subjects)('$name error bodies', ({ client }) => {
     vi.stubGlobal('TextEncoder', StrictTextEncoder);
     try {
       const error = await send(() =>
-        streamlessResponse(`${'a'.repeat(4095)}😀${'b'.repeat(100)}`, 400),
+        streamlessResponse(`${'z'.repeat(4095)}😀${'b'.repeat(100)}`, 400),
       );
 
-      expect(error.context?.responseText).toBe('a'.repeat(4095));
+      expect(error.context?.responseText).toBe('z'.repeat(4095));
       expect(error.context?.responseText).not.toMatch(LONE_SURROGATE);
     } finally {
       vi.unstubAllGlobals();

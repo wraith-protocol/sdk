@@ -90,7 +90,7 @@
       "name": "Root ESM (import *)",
       "path": "dist/index.js",
       "import": "*",
-      "limit": "41.8 KB"
+      "limit": "43.2 KB"
     },
     {
       "name": "Root CJS (require)",
@@ -134,18 +134,18 @@
       "name": "Vault ESM (import *)",
       "path": "dist/vault/index.js",
       "import": "*",
-      "limit": "5.8 KB"
+      "limit": "6.4 KB"
     },
     {
       "name": "Vault CJS (require)",
       "path": "dist/vault/index.cjs",
-      "limit": "6.0 KB"
+      "limit": "6.6 KB"
     },
     {
       "name": "Stellar ESM (import *)",
       "path": "dist/chains/stellar/index.js",
       "import": "*",
-      "limit": "38.1 KB"
+      "limit": "39.5 KB"
     },
     {
       "name": "Stellar CJS (require)",

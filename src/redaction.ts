@@ -1,12 +1,32 @@
 export const REDACTED = '[REDACTED]';
 
-/** Keeps only protocol and host: paths, queries and logins can all hold API keys. */
-function safeUrl(raw: string): string {
+const SENSITIVE_NAME =
+  /(?<!pub|public)key|seed|secret|signature|token|password|mnemonic|authorization|envelope|ciphertext|metadata|scalar|private|memo|^(iv|salt)$/i;
+
+/**
+ * Path segments that are safe to show: endpoint names and public Stellar/EVM addresses.
+ * Anything else may be an API key, so it is redacted.
+ */
+const SAFE_SEGMENT =
+  /^(v\d|rpc|soroban|accounts|transactions|operations|ledgers|payments|paths|strict-send|strict-receive|offers|assets|fee_stats|federation|health|horizon-errors|transaction_(failed|malformed)|REDACTED|\.well-known|stellar\.toml|agent|status|chat|conversations|notifications|G[A-Z2-7]{55}|0x[0-9a-fA-F]{40})?$/;
+
+/** Drops logins, queries, fragments and unrecognised path segments. */
+function safeUrl(match: string): string {
+  const raw = match.replace(/[),.;:\]]+$/, '');
+  const trailing = match.slice(raw.length);
   try {
     const url = new URL(raw);
-    return `${url.protocol}//${url.host}`;
+    // Every error message links to the docs, which never carry secrets.
+    if (url.origin === 'https://docs.wraith.dev' && !url.username && !url.search) return match;
+    const path = url.pathname
+      .split('/')
+      .map((segment) => (SAFE_SEGMENT.test(segment) ? segment : 'REDACTED'))
+      .join('/');
+    // URL() adds "/" to a bare origin; keep it only if the input had it.
+    const shown = path === '/' && !/^[^?#]*\/\/[^/?#]+\//.test(raw) ? '' : path;
+    return `${url.protocol}//${url.host}${shown}${trailing}`;
   } catch {
-    return REDACTED;
+    return REDACTED + trailing;
   }
 }
 
@@ -15,12 +35,11 @@ export function redactText(text: string): string {
   return text
     .replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/gi, safeUrl)
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`)
+    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, REDACTED) // JWT
+    .replace(/\b(api[-_]?key|token|password|secret)=[^&\s"']+/gi, `$1=${REDACTED}`)
     .replace(/\bS[A-Z2-7]{55}\b/g, REDACTED) // Stellar secret seed
-    .replace(/\b(?:0x)?[0-9a-fA-F]{64,}\b/g, REDACTED); // keys, signatures (also tx hashes)
+    .replace(/\b(?:0x)?[0-9a-fA-F]{64,}\b/g, REDACTED); // keys, signatures, decimal scalars
 }
-
-const SENSITIVE_NAME =
-  /key|seed|secret|signature|token|password|mnemonic|authorization|envelope|metadata|scalar|private|memo/i;
 
 /** Returns a safe copy of structured data such as an error's `context`. */
 export function redactValue(value: unknown, seen = new Set<object>()): unknown {
@@ -38,7 +57,7 @@ export function redactValue(value: unknown, seen = new Set<object>()): unknown {
     : Object.fromEntries(
         Object.entries(value).map(([name, item]) => [
           name,
-          SENSITIVE_NAME.test(name) ? REDACTED : redactValue(item, seen),
+          item !== undefined && SENSITIVE_NAME.test(name) ? REDACTED : redactValue(item, seen),
         ]),
       );
   seen.delete(value);

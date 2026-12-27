@@ -4,12 +4,11 @@ const DOCS_BASE_URL = 'https://docs.wraith.dev/sdk/errors';
 export abstract class WraithError extends Error {
   abstract readonly code: string;
   readonly docsLink: string;
+  readonly context?: Record<string, any>;
 
-  constructor(
-    message: string,
-    public readonly context?: Record<string, any>,
-  ) {
+  constructor(message: string, context?: Record<string, any>) {
     super(redactText(message));
+    this.context = redactValue(context) as Record<string, any> | undefined;
 
     // Set prototype explicitly for correct instanceof behavior in ES5/older environments
     Object.setPrototypeOf(this, new.target.prototype);
@@ -32,8 +31,13 @@ export abstract class WraithError extends Error {
       message: this.message,
       code: this.code,
       docsLink: this.docsLink,
-      context: redactValue(this.context),
+      context: this.context,
     };
+  }
+
+  /** Keeps `console.log` in Node from printing `cause` and other raw fields. */
+  [Symbol.for('nodejs.util.inspect.custom')]() {
+    return { ...this.toJSON(), stack: this.stack };
   }
 
   /**

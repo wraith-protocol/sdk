@@ -8,7 +8,7 @@ import { encodeStealthMetaAddress, decodeStealthMetaAddress } from './meta-addre
 import { hexToBytes } from './utils';
 import type { ChainScannerAdapter } from '../../scanner/unified';
 import { pipeline } from './scanner/pipeline';
-import { getTracer, type Tracer } from '../../telemetry';
+import { getTracer, safeTracer, type Tracer } from '../../telemetry';
 
 /**
  * Progress snapshot emitted during a cold scan so UIs can render honest
@@ -105,7 +105,7 @@ export async function* scanAnnouncementsStream(
   const viewingPubKey = ed25519.getPublicKey(viewingKey);
   const piped = pipeline(source, windowSize);
 
-  const span = (opts.tracer ?? getTracer()).startSpan('stellar.scan', {
+  const span = safeTracer(opts.tracer ?? getTracer()).startSpan('stellar.scan', {
     'wraith.chain': 'stellar',
     'wraith.scan.window': windowSize,
   });
@@ -175,7 +175,7 @@ function decryptMatch(
   spendingScalar: bigint,
   tracer: Tracer | undefined,
 ): MatchedAnnouncement {
-  const span = (tracer ?? getTracer()).startSpan('stellar.scan.match', {
+  const span = safeTracer(tracer ?? getTracer()).startSpan('stellar.scan.match', {
     'wraith.chain': 'stellar',
     'wraith.scan.scheme_id': ann.schemeId,
   });
