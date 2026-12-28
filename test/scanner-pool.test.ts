@@ -144,10 +144,7 @@ describe('MultichainScannerPool – parallelism', () => {
     await sequential.scanAll(input);
     const seqMs = performance.now() - t1;
 
-    // Both timings are ~100ms of near-instant work, so the numbers are mostly
-    // event-loop noise. A 100ms tolerance was inside that noise band and made
-    // this fail on loaded full-suite runs while passing in isolation.
-    expect(parallelMs).toBeLessThanOrEqual(seqMs + 500);
+    expect(parallelMs).toBeLessThanOrEqual(seqMs + 100);
   });
 
   it('respects concurrency=1 (sequential order)', async () => {
