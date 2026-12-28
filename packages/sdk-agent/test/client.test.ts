@@ -28,6 +28,7 @@ let baseUrl: string;
 let nextStatusPayload: unknown;
 let nextStatusRawBody: string | null = null;
 let nextChatPayload: unknown;
+let nextAgentsPayload: unknown;
 let lastRequest: {
   method: string;
   url: string;
@@ -54,6 +55,7 @@ function parseBody(req: IncomingMessage): Promise<any> {
 beforeEach(() => {
   nextStatusPayload = { balance: '1.5', tokens: { USDC: '100' } };
   nextStatusRawBody = null;
+  nextAgentsPayload = [mockAgentInfo];
   nextChatPayload = {
     response: 'Hello! How can I help?',
     toolCalls: [],
@@ -146,7 +148,7 @@ beforeAll(async () => {
     }
 
     if (req.url === '/agents' && req.method === 'GET') {
-      res.end(JSON.stringify([mockAgentInfo]));
+      res.end(JSON.stringify(nextAgentsPayload));
       return;
     }
 
@@ -372,14 +374,14 @@ describe('WraithAgent', () => {
     await expect(agent.getStatus()).rejects.toMatchObject({
       name: 'AgentResponseError',
       code: 'WRAITH/NETWORK/AGENT_RESPONSE',
-      field: 'tokens.USDC',
+      field: 'tokens[0]',
     });
 
     nextStatusPayload = { balance: '1.5', tokens: { USDC: '' } };
     await expect(agent.getStatus()).rejects.toMatchObject({
       name: 'AgentResponseError',
       code: 'WRAITH/NETWORK/AGENT_RESPONSE',
-      field: 'tokens.USDC',
+      field: 'tokens[0]',
     });
   });
 
@@ -393,6 +395,90 @@ describe('WraithAgent', () => {
 
     nextStatusPayload = { balance: 123, tokens: {} };
     await expect(agent.getBalance()).rejects.toThrow(AgentResponseError);
+
+    nextStatusPayload = { balance: '1'.repeat(129), tokens: {} };
+    await expect(agent.getBalance()).rejects.toMatchObject({
+      name: 'AgentResponseError',
+      field: 'balance',
+    });
+  });
+
+  test('getStatus never echoes provider-supplied token symbols in error paths', async () => {
+    const wraith = new Wraith({ apiKey: TEST_API_KEY, baseUrl });
+    const agent = wraith.agent(AGENT_ID);
+    const sentinel = 'LEAK-SENTINEL-token-4b2c';
+
+    nextStatusPayload = { balance: '1.5', tokens: { [sentinel]: 100 } };
+
+    const error: unknown = await agent.getStatus().catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(AgentResponseError);
+    const statusError = error as AgentResponseError;
+    expect(statusError.field).toBe('tokens[0]');
+    expect(statusError.field).not.toContain(sentinel);
+    expect(statusError.message).not.toContain(sentinel);
+  });
+
+  test('getStatus bounds balance strings, token amounts and token counts', async () => {
+    const wraith = new Wraith({ apiKey: TEST_API_KEY, baseUrl });
+    const agent = wraith.agent(AGENT_ID);
+
+    nextStatusPayload = { balance: '1'.repeat(129), tokens: {} };
+    await expect(agent.getStatus()).rejects.toMatchObject({ field: 'balance' });
+
+    nextStatusPayload = { balance: '1.5', tokens: { USDC: '1'.repeat(129) } };
+    await expect(agent.getStatus()).rejects.toMatchObject({ field: 'tokens[0]' });
+
+    nextStatusPayload = { balance: '1.5', tokens: { USDC: '100' } };
+    await expect(agent.getStatus()).resolves.toEqual({
+      balance: '1.5',
+      tokens: { USDC: '100' },
+    });
+  });
+
+  test('getStatus rejects token tables above the entry limit', async () => {
+    const wraith = new Wraith({ apiKey: TEST_API_KEY, baseUrl });
+    const agent = wraith.agent(AGENT_ID);
+
+    const tokens: Record<string, string> = {};
+    for (let index = 0; index < 129; index += 1) {
+      tokens[`TKN${index}`] = '1';
+    }
+
+    nextStatusPayload = { balance: '1.5', tokens };
+    await expect(agent.getStatus()).rejects.toMatchObject({
+      name: 'AgentResponseError',
+      field: 'tokens',
+      message: expect.stringContaining('at most 128 entries'),
+    });
+  });
+
+  test('listAgents never echoes provider-supplied address keys in error paths', async () => {
+    const wraith = new Wraith({ apiKey: TEST_API_KEY, baseUrl });
+    const sentinel = 'LEAK-SENTINEL-address-9f3a';
+
+    nextAgentsPayload = [{ ...mockAgentInfo, addresses: { [sentinel]: 42 } }];
+
+    const error: unknown = await wraith.listAgents().catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(AgentResponseError);
+    const agentError = error as AgentResponseError;
+    expect(agentError.field).toBe('agents[0].addresses[0]');
+    expect(agentError.field).not.toContain(sentinel);
+    expect(agentError.message).not.toContain(sentinel);
+  });
+
+  test('listAgents rejects address maps above the chain limit', async () => {
+    const wraith = new Wraith({ apiKey: TEST_API_KEY, baseUrl });
+
+    const addresses: Record<string, string> = {};
+    for (let index = 0; index < 33; index += 1) {
+      addresses[`CHAIN${index}`] = '0xabc';
+    }
+
+    nextAgentsPayload = [{ ...mockAgentInfo, addresses }];
+    await expect(wraith.listAgents()).rejects.toMatchObject({
+      field: 'agents[0].addresses',
+      message: expect.stringContaining('at most 32 entries'),
+    });
   });
 
   test('scanPayments parses and validates tool-call payment records', async () => {
