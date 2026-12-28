@@ -5166,7 +5166,7 @@ export function useWraith(config?: WraithConfig): {
         readonly getAgentByWallet: (walletAddress: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<WraithAgent>;
         readonly getAgentByName: (name: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<WraithAgent>;
         readonly listAgents: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<AgentInfo[]>;
-        readonly _request: <T>(method: string, path: string, body?: unknown, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<T>;
+        readonly _request: (method: string, path: string, body?: unknown, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<unknown>;
         readonly _getBaseUrl: () => string;
     } | null, {
         readonly createAgent: (config: AgentConfig, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<WraithAgent>;
@@ -5174,7 +5174,7 @@ export function useWraith(config?: WraithConfig): {
         readonly getAgentByWallet: (walletAddress: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<WraithAgent>;
         readonly getAgentByName: (name: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<WraithAgent>;
         readonly listAgents: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<AgentInfo[]>;
-        readonly _request: <T>(method: string, path: string, body?: unknown, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<T>;
+        readonly _request: (method: string, path: string, body?: unknown, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<unknown>;
         readonly _getBaseUrl: () => string;
     } | null>>;
     agent: Readonly<Ref<{
@@ -5209,15 +5209,9 @@ export function useWraith(config?: WraithConfig): {
             secret: string;
         }>;
         readonly getConversations: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<_wraith_protocol_sdk_agent.Conversation[]>;
-        readonly getMessages: (conversationId: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<Array<{
-            role: string;
-            text: string;
-        }>>;
+        readonly getMessages: (conversationId: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<_wraith_protocol_sdk_agent.Message[]>;
         readonly deleteConversation: (conversationId: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<void>;
-        readonly getNotifications: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<{
-            notifications: _wraith_protocol_sdk_agent.Notification[];
-            unreadCount: number;
-        }>;
+        readonly getNotifications: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<_wraith_protocol_sdk_agent.NotificationList>;
         readonly markNotificationsRead: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<void>;
         readonly clearNotifications: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<void>;
     } | null, {
@@ -5252,15 +5246,9 @@ export function useWraith(config?: WraithConfig): {
             secret: string;
         }>;
         readonly getConversations: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<_wraith_protocol_sdk_agent.Conversation[]>;
-        readonly getMessages: (conversationId: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<Array<{
-            role: string;
-            text: string;
-        }>>;
+        readonly getMessages: (conversationId: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<_wraith_protocol_sdk_agent.Message[]>;
         readonly deleteConversation: (conversationId: string, options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<void>;
-        readonly getNotifications: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<{
-            notifications: _wraith_protocol_sdk_agent.Notification[];
-            unreadCount: number;
-        }>;
+        readonly getNotifications: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<_wraith_protocol_sdk_agent.NotificationList>;
         readonly markNotificationsRead: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<void>;
         readonly clearNotifications: (options?: _wraith_protocol_sdk_agent.RequestOptions) => Promise<void>;
     } | null>>;
