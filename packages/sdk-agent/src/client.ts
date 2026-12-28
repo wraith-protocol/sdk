@@ -33,6 +33,10 @@ const MAX_LONG_TEXT_CHARS = 16_384;
 const MAX_COLLECTION_ENTRIES = 1_000;
 /** Maximum chains accepted on a single agent record. */
 const MAX_AGENT_CHAINS = 32;
+/** Maximum characters accepted for a balance amount string. */
+const MAX_BALANCE_CHARS = 128;
+/** Maximum entries accepted in a token balance table. */
+const MAX_TOKEN_ENTRIES = 128;
 
 const KNOWN_CHAINS: ReadonlySet<string> = new Set<string>(Object.values(Chain));
 
@@ -90,6 +94,12 @@ function fieldPath(prefix: string, key: string): string {
 interface StringRules {
   allowEmpty?: boolean;
   maxChars?: number;
+}
+
+interface StringRecordRules {
+  maxEntries?: number;
+  maxValueChars?: number;
+  description?: string;
 }
 
 /**
@@ -176,10 +186,13 @@ function requireArray(
 /**
  * Validates a `{ [key]: string }` mapping such as an agent's address table.
  *
+ * Entry problems are always reported by position (`field[index]`), never by the
+ * provider-supplied key, so response keys cannot leak into error messages.
+ *
  * @param value Candidate value.
  * @param url Endpoint URL for error diagnostics.
  * @param field Field path within the response.
- * @param maxEntries Maximum accepted entries.
+ * @param rules Entry-count, value-length and description overrides.
  * @returns A copy of the validated mapping.
  * @throws {AgentResponseError} If the value is not an object of non-empty strings.
  */
@@ -187,10 +200,16 @@ function requireStringRecord(
   value: unknown,
   url: string,
   field: string,
-  maxEntries: number = MAX_COLLECTION_ENTRIES,
+  rules: StringRecordRules = {},
 ): Record<string, string> {
+  const {
+    maxEntries = MAX_COLLECTION_ENTRIES,
+    maxValueChars = MAX_ID_CHARS,
+    description = 'an object mapping keys to strings',
+  } = rules;
+
   if (!isRecord(value)) {
-    throw new AgentResponseError(url, field, 'must be an object mapping keys to strings');
+    throw new AgentResponseError(url, field, `must be ${description}`);
   }
 
   const entries = Object.entries(value);
@@ -199,11 +218,15 @@ function requireStringRecord(
   }
 
   const record: Record<string, string> = {};
-  for (const [key, entry] of entries) {
+  for (const [index, [key, entry]] of entries.entries()) {
+    const entryField = `${field}[${index}]`;
     if (!isNonEmptyString(key)) {
-      throw new AgentResponseError(url, field, 'keys must be non-empty strings');
+      throw new AgentResponseError(url, entryField, 'key must be a non-empty string');
     }
-    record[key] = requireString(entry, url, fieldPath(field, key), { maxChars: MAX_ID_CHARS });
+    if (key.length > MAX_ID_CHARS) {
+      throw new AgentResponseError(url, entryField, `key must be at most ${MAX_ID_CHARS} characters`);
+    }
+    record[key] = requireString(entry, url, entryField, { maxChars: maxValueChars });
   }
 
   return record;
@@ -240,17 +263,14 @@ export function validateAgentInfo(payload: unknown, url: string, field = ''): Ag
     return chain as Chain;
   });
 
-  const addresses = requireStringRecord(
-    payload.addresses,
-    url,
-    fieldPath(field, 'addresses'),
-    MAX_AGENT_CHAINS,
-  );
+  const addresses = requireStringRecord(payload.addresses, url, fieldPath(field, 'addresses'), {
+    maxEntries: MAX_AGENT_CHAINS,
+  });
   const metaAddresses = requireStringRecord(
     payload.metaAddresses,
     url,
     fieldPath(field, 'metaAddresses'),
-    MAX_AGENT_CHAINS,
+    { maxEntries: MAX_AGENT_CHAINS },
   );
 
   for (const chain of chains) {
@@ -471,33 +491,14 @@ export function validateAgentStatus(payload: unknown, url: string): AgentStatus 
     throw new AgentResponseError(url, 'body', 'expected a JSON object');
   }
 
-  if (!isNonEmptyString(payload.balance)) {
-    throw new AgentResponseError(url, 'balance', 'must be a non-empty string');
-  }
+  const balance = requireString(payload.balance, url, 'balance', { maxChars: MAX_BALANCE_CHARS });
+  const tokens = requireStringRecord(payload.tokens, url, 'tokens', {
+    maxEntries: MAX_TOKEN_ENTRIES,
+    maxValueChars: MAX_BALANCE_CHARS,
+    description: 'an object mapping token symbols to balance strings',
+  });
 
-  if (!isRecord(payload.tokens)) {
-    throw new AgentResponseError(
-      url,
-      'tokens',
-      'must be an object mapping token symbols to balance strings',
-    );
-  }
-
-  const tokens: Record<string, string> = {};
-  for (const [symbol, amount] of Object.entries(payload.tokens)) {
-    if (!isNonEmptyString(symbol)) {
-      throw new AgentResponseError(url, 'tokens', 'token symbol must be a non-empty string');
-    }
-    if (!isNonEmptyString(amount)) {
-      throw new AgentResponseError(url, `tokens.${symbol}`, 'must be a non-empty string');
-    }
-    tokens[symbol] = amount;
-  }
-
-  return {
-    balance: payload.balance,
-    tokens,
-  };
+  return { balance, tokens };
 }
 
 /**
