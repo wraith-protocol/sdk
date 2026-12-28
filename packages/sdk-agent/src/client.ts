@@ -224,7 +224,11 @@ function requireStringRecord(
       throw new AgentResponseError(url, entryField, 'key must be a non-empty string');
     }
     if (key.length > MAX_ID_CHARS) {
-      throw new AgentResponseError(url, entryField, `key must be at most ${MAX_ID_CHARS} characters`);
+      throw new AgentResponseError(
+        url,
+        entryField,
+        `key must be at most ${MAX_ID_CHARS} characters`,
+      );
     }
     record[key] = requireString(entry, url, entryField, { maxChars: maxValueChars });
   }
