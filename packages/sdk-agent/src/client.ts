@@ -440,7 +440,7 @@ export function validateNotificationList(
       throw new AgentResponseError(url, recordField, 'notification record must be an object');
     }
 
-    if (!Number.isInteger(entry.id) || (entry.id as number) < 0) {
+    if (!Number.isSafeInteger(entry.id) || (entry.id as number) < 0) {
       throw new AgentResponseError(
         url,
         fieldPath(recordField, 'id'),
