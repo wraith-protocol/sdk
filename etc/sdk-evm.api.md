@@ -346,6 +346,16 @@ export interface EVMChainDeployment {
     };
     // (undocumented)
     explorerUrl: string;
+    manifest: {
+        repository: string;
+        revision: string;
+        schemaVersion: number;
+        chain: 'evm';
+        network: string;
+        networkId: string;
+        provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+        legacyOverrides?: readonly string[];
+    };
     // (undocumented)
     name: string;
     // (undocumented)

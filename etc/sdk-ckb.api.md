@@ -271,6 +271,16 @@ export interface CKBChainDeployment {
     };
     // (undocumented)
     explorerUrl: string;
+    manifest: {
+        repository: string;
+        revision: string;
+        schemaVersion: number;
+        chain: 'ckb';
+        network: string;
+        networkId: string;
+        provenance: 'canonical' | 'canonical-with-legacy-overrides' | 'legacy-override';
+        legacyOverrides?: readonly string[];
+    };
     // (undocumented)
     network: string;
     // (undocumented)

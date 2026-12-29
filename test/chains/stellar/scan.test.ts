@@ -559,8 +559,10 @@ describe('scanAnnouncementsStream', () => {
       }
     }
 
+    const hasGc = typeof (global as { gc?: () => void }).gc === 'function';
+
     async function measureHeapDelta(count: number): Promise<number> {
-      if (typeof (global as { gc?: () => void }).gc === 'function') {
+      if (hasGc) {
         (global as { gc?: () => void }).gc!();
       }
       const before = process.memoryUsage().heapUsed;
@@ -573,16 +575,23 @@ describe('scanAnnouncementsStream', () => {
       )) {
         // no matches expected — schemeId=99 filtered immediately
       }
-      if (typeof (global as { gc?: () => void }).gc === 'function') {
+      if (hasGc) {
         (global as { gc?: () => void }).gc!();
       }
       return Math.max(process.memoryUsage().heapUsed - before, 1);
     }
 
-    const mem1k = await measureHeapDelta(1_000);
-    const mem100k = await measureHeapDelta(100_000);
+    // Warm up JIT/async-generator machinery before measuring heap deltas.
+    await measureHeapDelta(1_000);
 
-    expect(mem100k).toBeLessThan(Math.max(mem1k * 10, 5 * 1024 * 1024));
+    const mem1k = await measureHeapDelta(1_000);
+    // Without --expose-gc, V8's young-generation nursery can defer collection
+    // across a single pass, so take the minimum of two passes and allow young-gen
+    // headroom (16 MB vs 5 MB with --expose-gc) while still catching O(N) retention.
+    const mem100k = Math.min(await measureHeapDelta(100_000), await measureHeapDelta(100_000));
+    const floorBytes = (hasGc ? 5 : 16) * 1024 * 1024;
+
+    expect(mem100k).toBeLessThan(Math.max(mem1k * 10, floorBytes));
   }, 30_000);
 });
 

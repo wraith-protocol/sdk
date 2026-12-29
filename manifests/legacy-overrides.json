@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "notes": "Explicit temporary legacy SDK overrides for contracts/networks not yet published in the pinned canonical wraith-protocol/contracts deployments/manifest.json. Never edit manifests/contracts-manifest.json; remove entries here as soon as upstream records them. `pnpm deployments:check:strict` fails while any override remains active.",
+  "networks": [
+    {
+      "chain": "stellar",
+      "network": "stellar-testnet",
+      "networkId": "Test SDF Network ; September 2015",
+      "rpcUrl": "https://soroban-testnet.stellar.org",
+      "reason": "wraith-protocol/contracts@965743d5372e00a363a52d379cee47c0e84685b4 does not yet publish a deployments/stellar/stellar-testnet.json record in deployments/manifest.json.",
+      "contracts": [
+        {
+          "name": "stealth-announcer",
+          "id": "CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL",
+          "reason": "Legacy SDK Stellar testnet announcer contract ID carried forward until recorded in wraith-protocol/contracts."
+        },
+        {
+          "name": "wraith-names",
+          "id": "CDEMB3MAE62ZOCCKZPTYSXR5CS5WVENPOU5MDVK4PNKTZXFVDC74AFBV",
+          "reason": "Legacy SDK Stellar testnet names contract ID carried forward until recorded in wraith-protocol/contracts."
+        }
+      ]
+    }
+  ],
+  "contracts": [
+    {
+      "chain": "evm",
+      "network": "horizen-testnet",
+      "name": "WraithSender",
+      "id": "0x226C5eb4e139D9fa01cc09eA318638b090b12095",
+      "reason": "Upstream wraith-protocol/contracts@965743d5372e00a363a52d379cee47c0e84685b4 lists WraithSender as undeployed on horizen-testnet; preserved as an explicit legacy override for existing SDK builders and golden test vectors until upstream records it."
+    },
+    {
+      "chain": "evm",
+      "network": "horizen-testnet",
+      "name": "WraithNames",
+      "id": "0x3d46f709a99A3910f52bD292211Eb5D557F882D6",
+      "reason": "Upstream wraith-protocol/contracts@965743d5372e00a363a52d379cee47c0e84685b4 lists WraithNames as undeployed on horizen-testnet; preserved as an explicit legacy override for existing SDK builders and conformance tests until upstream records it."
+    }
+  ]
+}

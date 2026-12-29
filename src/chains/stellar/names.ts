@@ -278,8 +278,7 @@ function resolveNamesDeployment(
     });
   }
 
-  const expectedPassphrase =
-    deployment.networkPassphrase ?? DEPLOYMENTS.stellar?.networkPassphrase ?? '';
+  const expectedPassphrase = deployment.networkPassphrase ?? '';
   if (
     options.networkPassphrase &&
     expectedPassphrase &&
@@ -296,15 +295,16 @@ function resolveNamesDeployment(
   const rpcUrl =
     options.rpcUrl ??
     deployment.sorobanUrl ??
-    (deployment as unknown as { rpcUrl?: string }).rpcUrl ??
-    DEPLOYMENTS.stellar.sorobanUrl;
+    (deployment as unknown as { rpcUrl?: string }).rpcUrl;
 
-  if (!contractId) {
+  if (!contractId || !rpcUrl) {
     throw new WalletWrongNetworkError({
       chain: 'stellar',
       expectedNetwork: deployment.network ?? 'testnet',
       actualNetwork: chain,
-      reason: `No Wraith Names contract is configured for network "${chain}"`,
+      reason: !contractId
+        ? `No Wraith Names contract is configured for network "${chain}"`
+        : `No Soroban RPC URL is configured for network "${chain}"`,
     });
   }
 
@@ -403,11 +403,6 @@ export async function resolveStellarName(
   chain = 'testnet',
   options: ResolveStellarNameOptions = {},
 ): Promise<string | null> {
-  const fallbackUrl = options.rpcUrl ?? DEPLOYMENTS.stellar.sorobanUrl;
-  if (options.signal?.aborted) {
-    throw new RPCAbortedError(fallbackUrl, { cause: options.signal.reason });
-  }
-
   const normalized = normalizeStellarName(name);
   const { deployment, rpcUrl, contractId, networkPassphrase } = resolveNamesDeployment(
     chain,
