@@ -112,9 +112,19 @@ export interface Notification {
   createdAt: string;
 }
 
+export interface NotificationList {
+  notifications: Notification[];
+  unreadCount: number;
+}
+
 export interface Conversation {
   id: string;
   title: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface Message {
+  role: string;
+  text: string;
 }

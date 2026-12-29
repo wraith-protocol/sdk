@@ -6,6 +6,12 @@ export {
   validateAgentStatus,
   validatePayment,
   parseToolCallPayments,
+  validateAgentInfo,
+  validateAgentInfoList,
+  validateExportedKey,
+  validateConversationList,
+  validateMessageList,
+  validateNotificationList,
 } from './client';
 export { Chain } from './types';
 export type {
@@ -23,5 +29,7 @@ export type {
   TxResult,
   PrivacyReport,
   Notification,
+  NotificationList,
+  Message,
   Conversation,
 } from './types';
