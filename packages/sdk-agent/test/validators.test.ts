@@ -200,6 +200,46 @@ describe('validateNotificationList', () => {
     ).toThrow(/must be a non-negative integer/);
   });
 
+  test('accepts Number.MAX_SAFE_INTEGER as a notification id', () => {
+    const list = validateNotificationList(
+      { notifications: [{ ...validNotification, id: Number.MAX_SAFE_INTEGER }], unreadCount: 0 },
+      URL_BASE,
+    );
+    expect(list.notifications[0].id).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  test('rejects the first integer beyond Number.MAX_SAFE_INTEGER', () => {
+    let error: unknown;
+    try {
+      validateNotificationList(
+        {
+          notifications: [{ ...validNotification, id: Number.MAX_SAFE_INTEGER + 1 }],
+          unreadCount: 0,
+        },
+        URL_BASE,
+      );
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(AgentResponseError);
+    expect((error as AgentResponseError).field).toBe('notifications[0].id');
+    expect((error as Error).message).toMatch(/must be a non-negative integer/);
+  });
+
+  test('rejects an oversized numeric notification id', () => {
+    let error: unknown;
+    try {
+      validateNotificationList(
+        { notifications: [{ ...validNotification, id: 1e30 }], unreadCount: 0 },
+        URL_BASE,
+      );
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(AgentResponseError);
+    expect((error as AgentResponseError).field).toBe('notifications[0].id');
+  });
+
   test('rejects a non-boolean read flag', () => {
     expect(() =>
       validateNotificationList(
