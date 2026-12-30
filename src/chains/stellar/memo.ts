@@ -78,7 +78,7 @@ function validateIdMemoValue(value: string): void {
     }
   } catch (e) {
     if (e instanceof MemoValidationError) throw e;
-    throw new MemoValidationError(`ID memo value must be a valid uint64 string, got ${value}`);
+    throw new MemoValidationError(`ID memo value must be a valid uint64 string`);
   }
 }
 

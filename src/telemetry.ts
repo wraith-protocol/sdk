@@ -1,3 +1,5 @@
+import { redactText, redactValue } from './redaction';
+
 /**
  * A single unit of traced work, as emitted by a {@link Tracer}.
  *
@@ -71,6 +73,43 @@ export const NOOP_TRACER: Tracer = {
   },
 };
 
+// Providers control these fields, so only recognisable identifiers are passed on.
+const SAFE_NAME = /^[A-Za-z]{0,60}(Error|Exception)$/;
+const SAFE_CODE = /^[A-Z_]{1,40}(\/[A-Z_]{1,60}){0,3}$/;
+
+/** The only shape of an error that reaches a user's tracer: name, message and code. */
+function safeError(error: unknown): Error {
+  const source = (error ?? {}) as { name?: unknown; message?: unknown; code?: unknown };
+  const safe = new Error(redactText(String(source.message ?? error)));
+  safe.name =
+    typeof source.name === 'string' && SAFE_NAME.test(source.name) ? source.name : 'Error';
+  safe.stack = `${safe.name}: ${safe.message}`;
+  if (typeof source.code === 'string' && SAFE_CODE.test(source.code)) {
+    Object.assign(safe, { code: source.code });
+  }
+  return safe;
+}
+
+type Attributes = Record<string, string | number | boolean>;
+
+/** Wraps a user's tracer so everything passed to it is redacted first. */
+export function safeTracer(tracer: Tracer): Tracer {
+  if (tracer === NOOP_TRACER) return tracer;
+  return {
+    startSpan(name, attributes) {
+      const span = tracer.startSpan(name, attributes && (redactValue(attributes) as Attributes));
+      return {
+        setAttribute(key, value) {
+          const safe = redactValue({ [key]: value }) as Attributes;
+          span.setAttribute(key, safe[key]);
+        },
+        recordException: (error) => span.recordException(safeError(error)),
+        end: () => span.end(),
+      };
+    },
+  };
+}
+
 let globalTracer: Tracer = NOOP_TRACER;
 
 /**
@@ -106,7 +145,7 @@ export function withSpan<T>(
   fn: (span: Span) => T,
   tracer?: Tracer,
 ): T {
-  const span = (tracer ?? globalTracer).startSpan(name, attributes);
+  const span = safeTracer(tracer ?? globalTracer).startSpan(name, attributes);
 
   let result: T;
   try {

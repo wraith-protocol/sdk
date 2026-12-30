@@ -374,7 +374,7 @@ describe('Stellar announcement transport bounds', () => {
       const reqErr = error as RPCRequestError;
       expect(reqErr.statusCode).toBe(400);
       expect(cancelled).toBe(true);
-      const responseText = String(reqErr.context?.responseText ?? '');
+      const responseText = String(reqErr.responseText ?? '');
       expect(responseText.length).toBeLessThanOrEqual(MAX_ERROR_BODY_BYTES);
     });
 
@@ -854,8 +854,8 @@ describe('requestHorizonJson byte bounds', () => {
 
     expect(error).toBeInstanceOf(RPCRequestError);
     expect(cancelled).toBe(true);
-    expect(
-      String((error as RPCRequestError).context?.responseText ?? '').length,
-    ).toBeLessThanOrEqual(MAX_ERROR_BODY_BYTES);
+    expect(String((error as RPCRequestError).responseText ?? '').length).toBeLessThanOrEqual(
+      MAX_ERROR_BODY_BYTES,
+    );
   });
 });

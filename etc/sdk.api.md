@@ -624,6 +624,7 @@ export class RPCRequestError extends WraithNetworkError {
     readonly code = "WRAITH/NETWORK/RPC_REQUEST";
     // (undocumented)
     describe(): string;
+    readonly responseText?: string;
     // (undocumented)
     readonly statusCode: number;
 }
@@ -1385,11 +1386,11 @@ export abstract class WraithCryptoError extends WraithError {
 
 // @public (undocumented)
 export abstract class WraithError extends Error {
-    constructor(message: string, context?: Record<string, any> | undefined);
+    constructor(message: string, context?: Record<string, any>);
     // (undocumented)
     abstract readonly code: string;
     // (undocumented)
-    readonly context?: Record<string, any> | undefined;
+    readonly context?: Record<string, any>;
     describe(): string;
     // (undocumented)
     readonly docsLink: string;

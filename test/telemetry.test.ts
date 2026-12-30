@@ -102,7 +102,7 @@ describe('telemetry', () => {
     ).toThrow(err);
 
     expect(spans[0].ended).toBe(true);
-    expect(spans[0].exceptions).toEqual([err]);
+    expect(spans[0].exceptions[0]).toMatchObject({ name: 'Error', message: err.message });
   });
 
   test('withSpan awaits an async function and ends the span once it resolves', async () => {
@@ -130,7 +130,7 @@ describe('telemetry', () => {
     ).rejects.toThrow(err);
 
     expect(spans[0].ended).toBe(true);
-    expect(spans[0].exceptions).toEqual([err]);
+    expect(spans[0].exceptions[0]).toMatchObject({ name: 'Error', message: err.message });
   });
 
   test('withSpan uses a per-call tracer override instead of the global one', () => {

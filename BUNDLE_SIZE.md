@@ -64,6 +64,10 @@ Every budget is the measured baseline **+ 15% headroom**, rounded up.
 > (issue #275), Root ESM measured 39.48 KB. Its budget remains 41.8 KB so it
 > covers both features.
 
+> The central redaction policy (`src/redaction.ts`) is bundled wherever SDK errors
+> are. Budgets were raised to: Root ESM 43.2 KB, Stellar ESM 39.5 KB, Vault ESM
+> 6.4 KB and Vault CJS 6.6 KB.
+
 ## Checking Sizes (CI gate)
 
 `pnpm size` checks **every** entry in the `size-limit` array of

@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { createClaudeAgentTools } from '../src/tools';
 import { type Tracer } from '@wraith-protocol/sdk';
-import { deriveStealthKeys, encodeStealthMetaAddress } from '@wraith-protocol/sdk/chains/stellar';
+import {
+  bytesToHex,
+  deriveStealthKeys,
+  encodeStealthMetaAddress,
+  generateStealthAddress,
+} from '@wraith-protocol/sdk/chains/stellar';
 
 describe('Claude agent tools', () => {
   test('send-to-meta-address builds a signing plan without signing', async () => {
@@ -48,6 +53,32 @@ describe('Claude agent tools', () => {
 
     expect(result.matches).toEqual([]);
     expect(result.count).toBe(0);
+  });
+
+  test('scan omits sensitive fields unless the developer opts in', async () => {
+    const keys = deriveStealthKeys(new Uint8Array(64).fill(0xaa));
+    const stealth = generateStealthAddress(keys.spendingPubKey, keys.viewingPubKey);
+    const input = {
+      announcements: [
+        {
+          schemeId: 1,
+          stealthAddress: stealth.stealthAddress,
+          caller: stealth.stealthAddress,
+          ephemeralPubKey: bytesToHex(stealth.ephemeralPubKey),
+          metadata: stealth.viewTag.toString(16).padStart(2, '0'),
+        },
+      ],
+      viewingKeyHex: bytesToHex(keys.viewingKey),
+      spendingPubKeyHex: bytesToHex(keys.spendingPubKey),
+      spendingScalarHex: keys.spendingScalar.toString(16),
+    };
+
+    const safe = await createClaudeAgentTools().scan(input);
+    expect(safe.count).toBe(1);
+    expect(Object.keys(safe.matches![0]!)).toEqual(['stealthAddress', 'ephemeralPubKey']);
+
+    const full = await createClaudeAgentTools({ includeSensitiveFields: true }).scan(input);
+    expect(full.matches![0]).toHaveProperty('stealthPrivateScalar');
   });
 
   test('withdraw tool builds a withdrawal plan', async () => {

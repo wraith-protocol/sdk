@@ -1,3 +1,4 @@
+import { redactText } from './redaction';
 import {
   WraithError,
   WraithRuntimeError,
@@ -95,7 +96,7 @@ export class InvalidSignatureError extends WraithInputError {
   readonly code = 'WRAITH/INPUT/INVALID_SIGNATURE';
 
   constructor(signature: string | Uint8Array, expectedLength?: number, actualLength?: number) {
-    const sigStr = typeof signature === 'string' ? signature : '[Uint8Array]';
+    const sigStr = typeof signature === 'string' ? '[REDACTED]' : '[Uint8Array]';
     super(
       `Invalid signature length or format: "${sigStr}"${
         expectedLength !== undefined && actualLength !== undefined
@@ -124,7 +125,7 @@ export class InvalidScalarError extends WraithInputError {
   readonly code = 'WRAITH/INPUT/INVALID_SCALAR';
 
   constructor(scalar: string | bigint, reason?: string) {
-    super(`Invalid cryptographic scalar: "${scalar.toString()}"${reason ? `. ${reason}` : ''}`, {
+    super(`Invalid cryptographic scalar${reason ? `. ${reason}` : ''}`, {
       scalar: scalar.toString(),
       reason,
     });
@@ -224,17 +225,17 @@ export class ECDHFailedError extends WraithCryptoError {
 export class RPCRequestError extends WraithNetworkError {
   readonly code = 'WRAITH/NETWORK/RPC_REQUEST';
   readonly statusCode: number;
+  /**
+   * The provider's raw response body. It is untrusted and may hold secrets, so it is left out of
+   * the message, `context`, `toJSON()` and Node inspect output. Do not log it.
+   */
+  declare readonly responseText?: string;
 
   constructor(url: string, statusCode: number, responseText?: string) {
-    super(
-      `RPC request failed to "${url}" with status ${statusCode}${responseText ? `: ${responseText}` : ''}`,
-      {
-        url,
-        statusCode,
-        responseText,
-      },
-    );
+    super(`RPC request failed to "${url}" with status ${statusCode}`, { url, statusCode });
     this.statusCode = statusCode;
+    // Non-enumerable, so spreading or serializing the error cannot copy it.
+    Object.defineProperty(this, 'responseText', { value: responseText });
   }
 
   describe(): string {
@@ -413,8 +414,8 @@ export class RPCTimeoutError extends WraithNetworkError implements RPCTimeoutDet
       `RPC request to "${url}" timed out after ${timeoutMs}ms ${waiting} (endpoint ${endpoint}, attempt ${attempt})`,
       { url, endpoint, attempt, phase, timeoutMs },
     );
-    this.url = url;
-    this.endpoint = endpoint;
+    this.url = redactText(url);
+    this.endpoint = redactText(endpoint);
     this.attempt = attempt;
     this.phase = phase;
     this.timeoutMs = timeoutMs;
@@ -449,7 +450,7 @@ export class RPCAbortedError extends WraithNetworkError {
    */
   constructor(url: string, options?: { cause?: unknown }) {
     super(`RPC request to "${url}" was aborted by the caller`, { url });
-    this.url = url;
+    this.url = redactText(url);
     if (options?.cause !== undefined) {
       Object.defineProperty(this, 'cause', {
         value: options.cause,
@@ -577,7 +578,7 @@ export class AnnouncementProviderError extends WraithNetworkError {
       retryable,
     });
     this.chain = chain;
-    this.endpoint = endpoint;
+    this.endpoint = redactText(endpoint);
     this.retryable = retryable;
     if (cause !== undefined) {
       Object.defineProperty(this, 'cause', { value: cause, writable: true, configurable: true });
@@ -624,7 +625,7 @@ export class AnnouncementResponseError extends WraithNetworkError {
       { chain, endpoint, field, reason },
     );
     this.chain = chain;
-    this.endpoint = endpoint;
+    this.endpoint = endpoint && redactText(endpoint);
     this.field = field;
   }
 

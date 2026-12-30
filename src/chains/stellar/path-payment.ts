@@ -220,7 +220,7 @@ export function buildPathStealthPayment(
 
 /** Largest `/paths/strict-receive` response body accepted, in bytes (after decompression). */
 const MAX_PATH_RESPONSE_BYTES = 256 * 1024;
-/** How much of an error response body is read for the `RPCRequestError` message, in bytes. */
+/** How much of an error response body is read for `RPCRequestError.responseText`, in bytes. */
 const MAX_ERROR_BODY_BYTES = 2 * 1024;
 /** Most path records accepted from one response. Horizon does not paginate this endpoint. */
 const MAX_PATH_RECORDS = 100;
