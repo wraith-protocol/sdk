@@ -291,7 +291,7 @@ describe('findStrictReceivePath', () => {
 
     expect(error).toBeInstanceOf(RPCRequestError);
     expect((error as RPCRequestError).statusCode).toBe(400);
-    expect((error as RPCRequestError).message).toContain('Bad Request');
+    expect((error as RPCRequestError).responseText).toContain('Bad Request');
   });
 
   it('throws when no path found', async () => {
@@ -549,7 +549,7 @@ describe('findStrictReceivePath', () => {
       const error = await findStrictReceivePath(xlmFromUsdc).catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(RPCRequestError);
-      expect((error as RPCRequestError).context?.responseText.length).toBeLessThanOrEqual(500);
+      expect((error as RPCRequestError).responseText.length).toBeLessThanOrEqual(500);
       expect(state.cancelled).toBe(true);
     });
 

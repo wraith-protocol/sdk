@@ -96,6 +96,76 @@ describe('secret corpus', () => {
     expectClean(inspect(seen, { depth: 10 }));
   });
 
+  it('keeps raw provider bodies out of serialized errors and tracer output', () => {
+    const responseText = JSON.stringify({
+      metadata: secrets.metadata,
+      envelope: { ciphertext: secrets.envelope },
+    });
+    const error = new RPCRequestError(url, 502, responseText);
+    const seen: Error[] = [];
+    const tracer = {
+      startSpan: () => ({
+        setAttribute() {},
+        recordException: (recorded: unknown) => seen.push(recorded as Error),
+        end() {},
+      }),
+    };
+
+    expect(() =>
+      withSpan(
+        'op',
+        undefined,
+        () => {
+          throw error;
+        },
+        tracer,
+      ),
+    ).toThrow(error);
+
+    const [recorded] = seen;
+    expectClean(
+      [
+        JSON.stringify(error),
+        JSON.stringify({ ...error }),
+        inspect(error, { depth: 10 }),
+        inspect(recorded, { depth: 10, showHidden: true }),
+      ].join('\n'),
+    );
+    expect(error.responseText).toBe(responseText);
+    expect(recorded!.message).toContain('https://rpc.example.com');
+    expect(recorded!.message).toContain('status 502');
+  });
+
+  it('drops provider-supplied error names and codes that are not identifiers', () => {
+    const seen: unknown[] = [];
+    const failure = Object.assign(new Error('request failed'), {
+      name: `Bearer ${secrets.token}`,
+      code: `Bearer ${secrets.rpcPassword}`,
+    });
+    const tracer = {
+      startSpan: () => ({
+        setAttribute() {},
+        recordException: (recorded: unknown) => seen.push(recorded),
+        end() {},
+      }),
+    };
+
+    expect(() =>
+      withSpan(
+        'op',
+        undefined,
+        () => {
+          throw failure;
+        },
+        tracer,
+      ),
+    ).toThrow(failure);
+
+    expectClean(inspect(seen, { depth: 10, showHidden: true }));
+    expect(seen[0]).toMatchObject({ name: 'Error', message: 'request failed' });
+    expect(seen[0]).not.toHaveProperty('code');
+  });
+
   it('is deterministic', () => {
     expect(redactValue(context)).toEqual(redactValue(context));
   });

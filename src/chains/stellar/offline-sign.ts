@@ -190,7 +190,7 @@ export function signOfflineStellarTransaction(
  * @throws {RPCAbortedError} If `options.signal` aborts the submission.
  * @throws {RPCTimeoutError} If Horizon does not answer within `options.timeouts`.
  * @throws {RPCRequestError} If the Horizon submission fails; the Horizon error
- *   body, with its result codes, is on `context.responseText`.
+ *   body, with its result codes, is on `responseText`.
  * @throws {HorizonResponseError} If Horizon's success response is not a JSON object.
  * @throws {Error} If `signedXdr` is empty or invalid.
  *

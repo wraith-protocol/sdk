@@ -624,6 +624,7 @@ export class RPCRequestError extends WraithNetworkError {
     readonly code = "WRAITH/NETWORK/RPC_REQUEST";
     // (undocumented)
     describe(): string;
+    readonly responseText?: string;
     // (undocumented)
     readonly statusCode: number;
 }

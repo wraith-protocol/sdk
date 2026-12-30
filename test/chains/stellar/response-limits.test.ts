@@ -526,7 +526,7 @@ describe.each(subjects)('$name error bodies', ({ client }) => {
     const error = await send(() => new Response(stream, { status: 400 }));
 
     expect(error.statusCode).toBe(400);
-    expect(error.context?.responseText).toBe('x'.repeat(4096));
+    expect(error.responseText).toBe('x'.repeat(4096));
     expect(error.message.length).toBeLessThan(4096 + 200);
     expect(state.cancelled).toBe(true);
     expect(state.pulls).toBeLessThanOrEqual(2);
@@ -535,17 +535,17 @@ describe.each(subjects)('$name error bodies', ({ client }) => {
   it('drops a multi-byte character cut at the end of a long error body', async () => {
     const error = await send(text(`${'z'.repeat(4095)}é${'b'.repeat(100)}`, { status: 400 }));
 
-    expect(error.context?.responseText).toBe('z'.repeat(4095));
-    expect(error.context?.responseText).not.toContain('\uFFFD');
+    expect(error.responseText).toBe('z'.repeat(4095));
+    expect(error.responseText).not.toContain('\uFFFD');
   });
 
   it('keeps a buffered error body to 4096 characters', async () => {
     const error = await send(() => streamlessResponse('é'.repeat(5_000), 400));
 
     expect(error.statusCode).toBe(400);
-    expect(error.context?.responseText.length).toBeGreaterThan(0);
-    expect(error.context?.responseText.length).toBeLessThanOrEqual(4096);
-    expect(error.context?.responseText).not.toContain('\uFFFD');
+    expect(error.responseText.length).toBeGreaterThan(0);
+    expect(error.responseText.length).toBeLessThanOrEqual(4096);
+    expect(error.responseText).not.toContain('\uFFFD');
   });
 
   it('keeps one huge Node string chunk of an error body to 4096 characters', async () => {
@@ -555,7 +555,7 @@ describe.each(subjects)('$name error bodies', ({ client }) => {
         nodeResponse(Readable.from(['x'.repeat(1_000_000)]), { status: 400 }),
       );
 
-      expect(error.context?.responseText).toBe('x'.repeat(4096));
+      expect(error.responseText).toBe('x'.repeat(4096));
       const longest = Math.max(0, ...encode.mock.calls.map(([input]) => input?.length ?? 0));
       expect(longest).toBeLessThanOrEqual(4097);
     } finally {
@@ -570,8 +570,8 @@ describe.each(subjects)('$name error bodies', ({ client }) => {
         streamlessResponse(`${'z'.repeat(4095)}😀${'b'.repeat(100)}`, 400),
       );
 
-      expect(error.context?.responseText).toBe('z'.repeat(4095));
-      expect(error.context?.responseText).not.toMatch(LONE_SURROGATE);
+      expect(error.responseText).toBe('z'.repeat(4095));
+      expect(error.responseText).not.toMatch(LONE_SURROGATE);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -584,16 +584,16 @@ describe.each(subjects)('$name error bodies', ({ client }) => {
       }),
     );
 
-    expect(error.context?.responseText.startsWith('oops')).toBe(true);
-    expect(error.context?.responseText).not.toMatch(CONTROL_CHARACTER);
-    expect(error.message).toContain('oops');
+    expect(error.responseText.startsWith('oops')).toBe(true);
+    expect(error.responseText).not.toMatch(CONTROL_CHARACTER);
+    expect(error.message).not.toContain('oops');
     expect(error.message).not.toMatch(CONTROL_CHARACTER);
   });
 
   it('compacts a complete JSON error body as before', async () => {
     const error = await send(text('{ "error" : "bad request" }', { status: 400 }));
 
-    expect(error.context?.responseText).toBe('{"error":"bad request"}');
+    expect(error.responseText).toBe('{"error":"bad request"}');
   });
 
   it('keeps responseText bounded when compacting lengthens the body', async () => {
@@ -603,7 +603,7 @@ describe.each(subjects)('$name error bodies', ({ client }) => {
 
     const error = await send(text(body, { status: 400 }));
 
-    expect(error.context?.responseText.length).toBeLessThanOrEqual(4096);
+    expect(error.responseText.length).toBeLessThanOrEqual(4096);
     expect(error.message.length).toBeLessThan(4096 + 200);
   });
 
@@ -618,10 +618,8 @@ describe.each(subjects)('$name error bodies', ({ client }) => {
         { status: 400 },
       );
 
-    expect((await send(text('<html>oops</html>', { status: 400 }))).context?.responseText).toBe(
-      '{}',
-    );
-    expect((await send(broken)).context).toMatchObject({ statusCode: 400, responseText: '{}' });
+    expect((await send(text('<html>oops</html>', { status: 400 }))).responseText).toBe('{}');
+    expect(await send(broken)).toMatchObject({ statusCode: 400, responseText: '{}' });
   });
 });
 
@@ -639,7 +637,7 @@ describe('createHorizonClient retryable status without retries', () => {
     );
 
     expect(error.statusCode).toBe(503);
-    expect(error.context?.responseText).toBe('{"title":"Service Unavailable"}');
+    expect(error.responseText).toBe('{"title":"Service Unavailable"}');
   });
 
   it('reports a bounded prefix of an oversized error body and cancels the rest', async () => {
@@ -648,8 +646,8 @@ describe('createHorizonClient retryable status without retries', () => {
     const error = await requestError(noRetries(() => new Response(stream, { status: 503 })));
 
     expect(error.statusCode).toBe(503);
-    expect(error.context?.responseText.length).toBeGreaterThan(0);
-    expect(error.context?.responseText.length).toBeLessThanOrEqual(4096);
+    expect(error.responseText.length).toBeGreaterThan(0);
+    expect(error.responseText.length).toBeLessThanOrEqual(4096);
     expect(state.cancelled).toBe(true);
   });
 });
@@ -812,7 +810,7 @@ describe('a body that stalls under the limit', () => {
 
     // The timed-out read leaves no body text, so the status is reported with `{}`.
     expect(error).toBeInstanceOf(RPCRequestError);
-    expect(error).toMatchObject({ statusCode: 503, context: { responseText: '{}' } });
+    expect(error).toMatchObject({ statusCode: 503, responseText: '{}' });
     expect(state.cancelled).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });

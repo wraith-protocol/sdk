@@ -162,8 +162,8 @@ describe('Wraith Custom Errors Taxonomy', () => {
     expect(error.context).toEqual({
       url: 'https://horizon.stellar.org',
       statusCode: 404,
-      responseText: 'Not Found',
     });
+    expect(error.responseText).toBe('Not Found');
   });
 
   test('RPCRetryExhaustedError instanceof checks', () => {

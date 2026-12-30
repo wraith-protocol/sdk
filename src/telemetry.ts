@@ -73,13 +73,20 @@ export const NOOP_TRACER: Tracer = {
   },
 };
 
+// Providers control these fields, so only recognisable identifiers are passed on.
+const SAFE_NAME = /^[A-Za-z]{0,60}(Error|Exception)$/;
+const SAFE_CODE = /^[A-Z_]{1,40}(\/[A-Z_]{1,60}){0,3}$/;
+
 /** The only shape of an error that reaches a user's tracer: name, message and code. */
 function safeError(error: unknown): Error {
   const source = (error ?? {}) as { name?: unknown; message?: unknown; code?: unknown };
   const safe = new Error(redactText(String(source.message ?? error)));
-  safe.name = typeof source.name === 'string' ? source.name : 'Error';
+  safe.name =
+    typeof source.name === 'string' && SAFE_NAME.test(source.name) ? source.name : 'Error';
   safe.stack = `${safe.name}: ${safe.message}`;
-  if (typeof source.code === 'string') Object.assign(safe, { code: source.code });
+  if (typeof source.code === 'string' && SAFE_CODE.test(source.code)) {
+    Object.assign(safe, { code: source.code });
+  }
   return safe;
 }
 

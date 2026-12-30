@@ -268,7 +268,7 @@ describe.each(helpers)('$name', (helper) => {
 
     expect(error).toBeInstanceOf(RPCRequestError);
     expect((error as RPCRequestError).statusCode).toBe(503);
-    expect(JSON.parse((error as RPCRequestError).context?.responseText)).toEqual({
+    expect(JSON.parse((error as RPCRequestError).responseText)).toEqual({
       title: 'Service Unavailable',
       status: 503,
     });
@@ -345,7 +345,7 @@ describe('submitOfflineStellarTransaction responses', () => {
 
     expect(error).toBeInstanceOf(RPCRequestError);
     expect((error as RPCRequestError).context?.url).toMatch(/\/transactions$/);
-    expect(JSON.parse((error as RPCRequestError).context?.responseText)).toEqual(problem);
+    expect(JSON.parse((error as RPCRequestError).responseText)).toEqual(problem);
   });
 
   it('sends the transaction as a form body', async () => {

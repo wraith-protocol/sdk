@@ -225,17 +225,17 @@ export class ECDHFailedError extends WraithCryptoError {
 export class RPCRequestError extends WraithNetworkError {
   readonly code = 'WRAITH/NETWORK/RPC_REQUEST';
   readonly statusCode: number;
+  /**
+   * The provider's raw response body. It is untrusted and may hold secrets, so it is left out of
+   * the message, `context`, `toJSON()` and Node inspect output. Do not log it.
+   */
+  declare readonly responseText?: string;
 
   constructor(url: string, statusCode: number, responseText?: string) {
-    super(
-      `RPC request failed to "${url}" with status ${statusCode}${responseText ? `: ${responseText}` : ''}`,
-      {
-        url,
-        statusCode,
-        responseText,
-      },
-    );
+    super(`RPC request failed to "${url}" with status ${statusCode}`, { url, statusCode });
     this.statusCode = statusCode;
+    // Non-enumerable, so spreading or serializing the error cannot copy it.
+    Object.defineProperty(this, 'responseText', { value: responseText });
   }
 
   describe(): string {

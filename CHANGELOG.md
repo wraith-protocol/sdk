@@ -6,7 +6,7 @@ All notable changes to the Wraith Protocol SDK will be documented in this file.
 
 ### Added
 
-- **Redaction policy** (`docs/redaction.md`): error messages, `context`, `url`/`endpoint` fields and tracer data are redacted. **Behaviour change:** URLs lose logins, queries and unrecognised path segments; `recordException` receives a safe copy of the error; `sdk-agent` `scan` omits `stealthPrivateScalar` and `metadata` unless `includeSensitiveFields` is set.
+- **Redaction policy** (`docs/redaction.md`): error messages, `context`, `url`/`endpoint` fields and tracer data are redacted. **Behaviour change:** URLs lose logins, queries and unrecognised path segments; `RPCRequestError.context.responseText` moved to `RPCRequestError.responseText` and the body is no longer in the message; `recordException` receives a safe copy of the error; `sdk-agent` `scan` omits `stealthPrivateScalar` and `metadata` unless `includeSensitiveFields` is set.
 - **CSP-Safe Web Worker Scanner Entry Point** (issue #269): `@wraith-protocol/sdk/scanner/worker` is a static worker module for scanning off the main thread without blob URLs or dynamic code, so it runs under a CSP that blocks `unsafe-eval` and blob workers.
   - The versioned message schema carries `start`, `progress`, `cancel`, `result` and typed `failure` messages. Every envelope includes the protocol version, and both the worker and the client reject a mismatched version before decoding the payload. Inputs and matches cross the boundary as structured data, and cancellation releases the active chain iterators.
   - `createWorkerScanner()` and `ScannerWorkerError` are exported from the package root, with progress forwarding, `AbortSignal` cancellation and deterministic chain then input ordering.
